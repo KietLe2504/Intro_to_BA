@@ -57,10 +57,11 @@ plt.rcParams.update({
 })
 
 
-def load_data() -> tuple[pd.DataFrame, dict]:
+def load_data() -> tuple[pd.DataFrame, dict, dict]:
     bench = pd.read_csv(ART_DIR / "benchmark_results.csv")
     summary = json.loads((ART_DIR / "module5_summary.json").read_text(encoding="utf-8"))
-    return bench, summary
+    shap_npz = dict(np.load(ART_DIR / "shap_sample.npz", allow_pickle=True))
+    return bench, summary, shap_npz
 
 
 # ---------------------------------------------------------------------------
@@ -413,15 +414,155 @@ def make_s7_test_shap(summary: dict) -> None:
     plt.close()
 
 
+# ---------------------------------------------------------------------------
+# Slide 11: Held-Out Test Cost vs EDA Baselines + 3-Tier Action Matrix
+# ---------------------------------------------------------------------------
+def make_s11_test_results(summary: dict) -> None:
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 4.45), gridspec_kw={"width_ratios": [1.12, 1.0]})
+
+    eda_t = summary["eda_baselines_test"]
+    amt_k = [k for k in eda_t if k.startswith("Amount-Only")][0]
+    labels = [
+        "Do Nothing\n(Approve All)",
+        "EDA Rule\n(TRANSFER > 200k)",
+        "EDA Amount-Only\n(Valid 1.51% rule)",
+        "Champion Binary\n(Frozen T*=0.30)",
+        "Champion 3-Tier\n(Frozen 0.01/0.34)",
+    ]
+    costs = [
+        eda_t["Do Nothing (Approve All)"]["total_business_cost"] / 1e6,
+        eda_t["Documented Rule (TRANSFER > 200k)"]["total_business_cost"] / 1e6,
+        eda_t[amt_k]["total_business_cost"] / 1e6,
+        summary["test_binary_frozen"]["total_business_cost"] / 1e6,
+        summary["test_tier3_frozen"]["total_business_cost"] / 1e6,
+    ]
+    cols = ["#CBD5E1", "#94A3B8", "#64748B", BLUE, GREEN]
+    y = np.arange(len(labels))
+    bars = ax1.barh(y, costs, height=0.54, color=cols, alpha=0.92, edgecolor="none")
+    for idx, (bar, v) in enumerate(zip(bars, costs)):
+        extra = "  (−96.6%!)" if idx == 4 else ("  (−90.8%)" if idx == 3 else "")
+        ax1.text(v + 35, bar.get_y() + bar.get_height() / 2, f"\\${v:,.0f}M{extra}",
+                 va="center", fontsize=8.8, fontweight="bold", color=GREEN if idx == 4 else INK)
+
+    ax1.set_yticks(y)
+    ax1.set_yticklabels(labels, fontsize=8.8, fontweight="bold", color=INK)
+    ax1.invert_yaxis()
+    ax1.set_xlim(0, 2780)
+    ax1.set_xlabel("Held-Out Test Total Business Cost (\\$M, Lower Is Better)")
+    ax1.set_title("A. Held-Out Test Total Cost vs. EDA [Q4] Baselines", loc="left", pad=8)
+    ax1.grid(axis="x", alpha=0.25, linestyle="--")
+
+    # Right: Clean 3-Tier Action Matrix on Test
+    t3 = summary["test_tier3_frozen"]["tiers"]
+    mat = np.array([
+        [t3["approve"]["legit"], t3["approve"]["fraud"]],
+        [t3["manual_review"]["legit"], t3["manual_review"]["fraud"]],
+        [t3["auto_block"]["legit"], t3["auto_block"]["fraud"]],
+    ], dtype=float)
+    col_pct = mat / mat.sum(axis=0, keepdims=True) * 100.0
+
+    ax2.imshow(col_pct, cmap="YlGnBu", vmin=0, vmax=105, aspect="auto")
+    ax2.set_xticks([0, 1])
+    ax2.set_xticklabels(["Actual LEGITIMATE\n(88,360 rows)", "Actual FRAUD\n(1,328 rows)"], fontsize=9.0, fontweight="bold", color=INK)
+    ax2.set_yticks([0, 1, 2])
+    ax2.set_yticklabels(["APPROVE\n(p < 0.010)", "MANUAL REVIEW\n(0.010–0.340)", "AUTO-BLOCK\n(p ≥ 0.340)"], fontsize=8.8, fontweight="bold", color=INK)
+    ax2.set_title("B. Frozen 3-Tier Action Matrix (Held-Out Test)", loc="left", pad=8)
+    ax2.spines["top"].set_visible(True)
+    ax2.spines["right"].set_visible(True)
+
+    notes = [
+        ["True Negatives\n(Frictionless)", "Missed Fraud (FN)\nOnly \\$35.2M (1.6% \\$)"],
+        ["Light Review\n(26.0 total/step)", "Analyst Catches\n\\$171.0M (7.6% \\$)"],
+        ["False Auto-Blocks\n(FPR_val = 2.52%*)", "Stopped Immediately\n\\$2,056M (90.9% \\$)"],
+    ]
+    for i in range(3):
+        for j in range(2):
+            v = int(mat[i, j])
+            pct = col_pct[i, j]
+            tc = "white" if pct > 55 else INK
+            ax2.text(j, i, f"{v:,} ({pct:.1f}%)\n{notes[i][j]}",
+                     ha="center", va="center", fontsize=8.6, fontweight="bold", color=tc, linespacing=1.32)
+
+    plt.tight_layout()
+    plt.savefig(FIG_DIR / "s11_test_results.png", dpi=220, bbox_inches="tight")
+    plt.close()
+
+
+# ---------------------------------------------------------------------------
+# Slide 12: Global SHAP Top 12 + Directional Beeswarm Top 10
+# ---------------------------------------------------------------------------
+def make_s12_shap(summary: dict, shap_npz: dict) -> None:
+    sv = shap_npz["shap_values"]
+    Xv = shap_npz["X_values"]
+    fnames = [str(f) for f in shap_npz["feature_names"]]
+
+    shap_df = pd.DataFrame(summary["shap_top_features"]).head(10)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 4.65), gridspec_kw={"width_ratios": [0.95, 1.15]})
+
+    y = np.arange(len(shap_df))
+    s_cols = [BLUE if g == "Real PaySim" else PURPLE for g in shap_df["group"]]
+    bars = ax1.barh(y, shap_df["mean_abs_shap"], height=0.60, color=s_cols, alpha=0.90, edgecolor="none")
+    for bar, v in zip(bars, shap_df["mean_abs_shap"]):
+        ax1.text(v + 0.012, bar.get_y() + bar.get_height() / 2, f"{v:.3f}", va="center", fontsize=8.4, fontweight="bold", color=INK)
+
+    p1 = patches.Patch(color=BLUE, label="Real PaySim (Top 8!)")
+    p2 = patches.Patch(color=PURPLE, label="Synthetic (#9)")
+    ax1.legend(handles=[p1, p2], loc="lower right", fontsize=8.2, frameon=True, facecolor="white", edgecolor=RULE)
+    ax1.set_yticks(y)
+    ax1.set_yticklabels(shap_df["feature"], fontsize=8.9, fontweight="bold", color=INK)
+    ax1.invert_yaxis()
+    ax1.set_xlim(0, shap_df["mean_abs_shap"].max() * 1.18)
+    ax1.set_xlabel("Mean |SHAP Value| (Impact on Log-Odds)")
+    ax1.set_title("A. Global Feature Importance (Top 10)", loc="left", pad=8)
+    ax1.grid(axis="x", alpha=0.25, linestyle="--")
+
+    # Right: Directional Beeswarm
+    rng = np.random.default_rng(42)
+    sub_idx = rng.choice(len(sv), size=min(1400, len(sv)), replace=False)
+    top10_names = shap_df["feature"].tolist()
+    name_to_i = {n: i for i, n in enumerate(fnames)}
+    cmap = plt.get_cmap("coolwarm")
+
+    for row_i, fname in enumerate(top10_names):
+        fi = name_to_i[fname]
+        s_col = sv[sub_idx, fi]
+        x_col = Xv[sub_idx, fi]
+        lo, hi = np.percentile(x_col, [2, 98])
+        c_norm = np.clip((x_col - lo) / max(hi - lo, 1e-9), 0.0, 1.0)
+        jitter = rng.uniform(-0.22, 0.22, size=len(s_col))
+        ax2.scatter(s_col, np.full_like(s_col, row_i) + jitter, c=c_norm, cmap=cmap, s=8, alpha=0.55, edgecolors="none", rasterized=True)
+
+    ax2.axvline(0.0, color=INK, lw=1.0, linestyle="--")
+    ax2.set_yticks(np.arange(len(top10_names)))
+    ax2.set_yticklabels(top10_names, fontsize=8.9, fontweight="bold", color=INK)
+    ax2.invert_yaxis()
+    ax2.set_xlabel("SHAP Value (← Pushes Legit  |  Pushes Fraud →)")
+    ax2.set_title("B. Directional Impact (Blue = Low, Red = High Value)", loc="left", pad=8)
+    ax2.grid(axis="x", alpha=0.25, linestyle="--")
+
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(vmin=0, vmax=1))
+    sm.set_array([])
+    cbar = fig.colorbar(sm, ax=ax2, fraction=0.032, pad=0.02)
+    cbar.set_ticks([0.05, 0.95])
+    cbar.set_ticklabels(["Low", "High"])
+    cbar.set_label("Feature Value", fontsize=8.4)
+
+    plt.tight_layout()
+    plt.savefig(FIG_DIR / "s12_shap_explainability.png", dpi=220, bbox_inches="tight")
+    plt.close()
+
+
 def main() -> None:
-    bench, summary = load_data()
+    bench, summary, shap_npz = load_data()
     make_s2_dest_drop()
     make_s2_contract()
     make_s4_benchmark(bench, summary)
     make_s5_calibration(summary)
     make_s6_cost_tiers(summary)
     make_s7_test_shap(summary)
-    print(f"All 6 slide-ready figures saved to {FIG_DIR}")
+    make_s11_test_results(summary)
+    make_s12_shap(summary, shap_npz)
+    print(f"All slide figures saved to {FIG_DIR}")
 
 
 if __name__ == "__main__":
