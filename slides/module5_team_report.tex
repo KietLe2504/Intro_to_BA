@@ -1,0 +1,315 @@
+\documentclass[aspectratio=169,9pt]{beamer}
+
+% ---------------------------------------------------------------------------
+% Typography & Minimal Swiss Styling (Zero Clutter, Zero Overfull Boxes)
+% ---------------------------------------------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[sfdefault]{inter}
+\usepackage{inconsolata}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+
+% Restrained minimalist palette
+\definecolor{ink}{HTML}{0F172A}
+\definecolor{muted}{HTML}{64748B}
+\definecolor{rulecol}{HTML}{E2E8F0}
+\definecolor{surface}{HTML}{F8FAFC}
+\definecolor{accent}{HTML}{1D4ED8}
+\definecolor{good}{HTML}{047857}
+\definecolor{warn}{HTML}{B45309}
+\definecolor{bad}{HTML}{B91C1C}
+
+\usetheme{default}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{frametitle}{fg=ink,bg=white}
+\setbeamercolor{framesubtitle}{fg=muted}
+\setbeamercolor{itemize item}{fg=accent}
+\setbeamercolor{itemize subitem}{fg=muted}
+\setbeamertemplate{itemize item}{\raisebox{0.16ex}{\tiny$\blacksquare$}}
+\setbeamertemplate{itemize subitem}{\raisebox{0.12ex}{\tiny$\bullet$}}
+\setbeamersize{text margin left=20pt, text margin right=20pt}
+
+% Compact Swiss Minimal Frame Header
+\makeatletter
+\setbeamertemplate{frametitle}{%
+  \vspace{5pt}%
+  {\fontsize{13}{15}\selectfont\bfseries\color{ink}\insertframetitle}\par%
+  \ifx\insertframesubtitle\@empty\else%
+    \vspace{1pt}{\fontsize{7.8}{9.5}\selectfont\color{muted}\insertframesubtitle}\par%
+  \fi%
+  \vspace{3pt}{\color{rulecol}\hrule height 0.5pt}%
+  \vspace{-3pt}%
+}
+\makeatother
+
+% Minimal Footer
+\setbeamertemplate{footline}{%
+  \ifnum\theframenumber>1
+    \hspace{20pt}%
+    {\fontsize{6.8}{8}\selectfont\color{muted}Module 5 · Model Development \& Cost Policy \quad|\quad \texttt{feat/fe-fixes-for-modelling}}%
+    \hfill%
+    {\fontsize{6.8}{8}\selectfont\color{muted}\insertframenumber\,/\,\inserttotalframenumber}%
+    \hspace{20pt}\vspace{5pt}%
+  \fi
+}
+
+\newcommand{\code}[1]{{\ttfamily\fontsize{7.2}{8.8}\selectfont #1}}
+\newcommand{\kpi}[3]{%
+  \begin{tikzpicture}[baseline]
+    \node[draw=rulecol, fill=surface, rounded corners=2.5pt, inner xsep=6pt, inner ysep=3.5pt,
+          minimum width=3.22cm, align=left] {%
+      {\fontsize{6.1}{7.2}\selectfont\color{muted}\MakeUppercase{#1}}\\[1.5pt]
+      {\fontsize{10.5}{12}\selectfont\bfseries\color{#3}#2}%
+    };
+  \end{tikzpicture}%
+}
+
+\begin{document}
+
+% ===========================================================================
+% SLIDE 1 — MINIMAL TITLE
+% ===========================================================================
+\begin{frame}[plain]
+  \vspace*{1.65cm}
+  {\fontsize{8.2}{10}\selectfont\bfseries\color{accent}E-COMMERCE PAYMENT FRAUD DETECTION \quad·\quad TEAM REPORT}\par
+  \vspace{10pt}
+  {\fontsize{24}{29}\selectfont\bfseries\color{ink}Module 5: Model Development,\\Calibration \& Cost Policy}\par
+  \vspace{12pt}
+  {\fontsize{10.2}{13.5}\selectfont\color{muted}Built directly on \code{origin/FE} · Zero-leakage evaluation · Ready for Modules 6–7}\par
+  \vspace{24pt}
+  {\color{rulecol}\hrule height 0.7pt}\par
+  \vspace{14pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.64\textwidth}
+      {\fontsize{8.3}{12.5}\selectfont\color{ink}%
+        \textbf{Scope:} Pre-modelling handoff fixes (1–3) + full Module 5 pipeline\\
+        \textbf{Branch:} \code{feat/fe-fixes-for-modelling} (branched from \code{origin/FE})
+      }
+    \end{column}
+    \begin{column}{0.34\textwidth}
+      \raggedleft
+      {\fontsize{8.3}{12.5}\selectfont\color{muted}%
+        Business Analytics Group Project\\
+        Modules 5–8 · December 2026
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+% SLIDE 2 — PRE-MODELLING FIXES
+% ===========================================================================
+\begin{frame}[t]{Pre-Modelling FE Handoff Fixes}{100\% row-for-row parity with \code{origin/FE:FE\_OUTPUT.zip} on all 15 shared features (\code{max diff $\le 3.6\times10^{-6}$})}
+  \vspace{1pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \includegraphics[width=\linewidth,height=2.85cm,keepaspectratio]{figs/s2_dest_balance_drop.png}\par
+      \vspace{3pt}
+      {\fontsize{7.2}{9.4}\selectfont\color{ink}
+      \textbf{Three targeted fixes before training:}
+      \begin{itemize}\setlength{\itemsep}{1.8pt}\setlength{\leftmargin}{10pt}
+        \item \textbf{Fix 1 (Leakage):} Dropped \code{errorBalanceDest} \& \code{dest\_balance\_both\_zero} (post-tx \code{newbalanceDest}; unavailable in Mod 6, diagnostic in EDA \code{[Q1.4]}).
+        \item \textbf{Fix 2 (Metadata + Full Train):} Preserved \code{step} (Mod 7 drift) \& raw \code{amount} (Mod 5 \$ cost); exported \code{train\_full} (6.06M) + \code{under10} (61.8k).
+        \item \textbf{Fix 3 (Duplicate):} Dropped \code{is\_dest\_merchant} — \textbf{0 mismatches} vs \code{type\_PAYMENT} in 6.36M rows ($r{=}1$, collinear in LR).
+      \end{itemize}}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \includegraphics[width=\linewidth,height=4.45cm,keepaspectratio]{figs/s2_column_contract.png}\par
+      \vspace{4pt}
+      \begin{tikzpicture}
+        \node[draw=warn!50, fill=warn!6, rounded corners=2.5pt, inner sep=4.5pt,
+              text width=6.85cm, align=left] {%
+          {\fontsize{6.9}{9.0}\selectfont\color{warn}\textbf{Notice (Left for Team Discussion):}
+          \color{ink}\code{main} vs \code{origin/FE} sync (Mod 1/3 notebooks, \code{Data\_Dictionary.md}, v2 generator code, \code{inc\_scale=0.25}) untouched — see \code{docs/NOTICE\_TEAM\_DISCUSSION\_MAIN\_VS\_FE.md}.}
+        };
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+% SLIDE 3 — EVALUATION PROTOCOL
+% ===========================================================================
+\begin{frame}[t]{Evaluation Protocol}{Strict temporal causality, controlled imbalance benchmark, and single frozen Test evaluation}
+  \vspace{2pt}
+  \begin{center}
+  \begin{tikzpicture}[font=\sffamily]
+    \node[draw=accent!60, fill=accent!8, rounded corners=2.5pt, minimum width=6.6cm, minimum height=0.98cm, align=center] (tr) at (0,0) {%
+      {\fontsize{7.6}{9.0}\selectfont\bfseries\color{accent}TRAIN \,(Days 1–21 · step $\le$ 504)}\\[-1pt]
+      {\fontsize{6.9}{8.5}\selectfont\color{ink}6,064,036 rows · 5,621 frauds (0.093\%) · fits scalers/medians}%
+    };
+    \node[draw=warn!70, fill=warn!9, rounded corners=2.5pt, minimum width=3.35cm, minimum height=0.98cm, align=center, right=4pt of tr] (va) {%
+      {\fontsize{7.6}{9.0}\selectfont\bfseries\color{warn}VALID \,(505–624)}\\[-1pt]
+      {\fontsize{6.9}{8.5}\selectfont\color{ink}208,896 · 1,264 (0.605\%)}\\[-1pt]
+      {\fontsize{6.5}{7.8}\selectfont\color{muted}benchmark, Optuna, cal, $T^*$}%
+    };
+    \node[draw=bad!70, fill=bad!8, rounded corners=2.5pt, minimum width=3.15cm, minimum height=0.98cm, align=center, right=4pt of va] (te) {%
+      {\fontsize{7.6}{9.0}\selectfont\bfseries\color{bad}TEST \,(step $\ge$ 625)}\\[-1pt]
+      {\fontsize{6.9}{8.5}\selectfont\color{ink}89,688 · 1,328 (1.481\%)}\\[-1pt]
+      {\fontsize{6.5}{7.8}\selectfont\color{bad}frozen · scored ONCE}%
+    };
+  \end{tikzpicture}
+  \end{center}
+  \vspace{4pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      {\fontsize{8.3}{10}\selectfont\bfseries\color{ink}Models \& Imbalance Matrix (23 Runs + Optuna)}\par
+      \vspace{2pt}
+      {\fontsize{7.4}{9.9}\selectfont
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item \textbf{4 Classifiers:} Logistic Regression (\code{log1p} + Train-only \code{StandardScaler}), Random Forest, LightGBM, XGBoost.
+        \item \textbf{3 Imbalance Regimes:}
+          \begin{itemize}\setlength{\itemsep}{1pt}
+            \item \code{under\_10to1} (61,831 rows — matches \code{origin/FE})
+            \item \code{under\_10to1 + SMOTENC} (2:1, 84,315 rows)
+            \item \code{train\_full} (6.06M: unweighted, \code{spw=10}, full \code{balanced}/\code{spw=1078})
+          \end{itemize}
+        \item \textbf{Tuning:} Optuna on all 4 families maximizing Valid \textbf{PR-AUC} (incl. \code{max\_delta\_step} rescue for full LGBM).
+        \item \textbf{Ablation:} Re-trained Champion on \code{BASE-9} (0 synth).
+      \end{itemize}}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      {\fontsize{8.3}{10}\selectfont\bfseries\color{ink}Metrics \& Zero-Leakage Discipline}\par
+      \vspace{2pt}
+      {\fontsize{7.4}{9.9}\selectfont
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item \textbf{Primary — PR-AUC (AP):} Valid fraud is 0.61\% (always-legit gets 99.4\% accuracy); PR-AUC directly measures top-end fraud ranking.
+        \item \textbf{Secondary:} ROC-AUC, Brier \& ECE (probability honesty), F1, P@100/1000, \textbf{VDR @ 1.51\% FPR}, and \textbf{Total \$ Business Cost}.
+        \item \textbf{Scope:} Trained on all 5 types (general Mod 6 API contract); evaluated on all-5-types and in-scope \code{TRANSFER+CASH\_OUT}.
+        \item \textbf{Strict Lock:} Valid/Test never resampled; 5-fold OOF CV for calibration; \code{test.parquet} scored once with frozen artifacts.
+      \end{itemize}}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+% SLIDE 4 — BENCHMARK MATRIX
+% ===========================================================================
+\begin{frame}[t]{Benchmark Matrix \& No-Synthetic Ablation}{23 controlled experiments + Optuna tuning strictly on untouched Validation (\code{valid.parquet})}
+  \vspace{1pt}
+  \centering
+  \includegraphics[width=\linewidth,height=4.35cm,keepaspectratio]{figs/s4_benchmark_ablation.png}\par
+  \vspace{5pt}
+  \raggedright
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      {\fontsize{7.3}{9.6}\selectfont\textbf{\color{accent}1. Nonlinearity Wins}\\[1pt]
+      Trees beat LR by \textbf{+0.25 PR-AUC} (0.613 vs 0.363). Optuna \textbf{\code{XGBoost\_under10}} wins Valid (\textbf{0.6342}, \textbf{98\,KB}).}
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      {\fontsize{7.3}{9.6}\selectfont\textbf{\color{bad}2. Imbalance Verdict}\\[1pt]
+      \textbf{SMOTENC hurt all 4 models} (Brier 2.5--4$\times$ worse). Full LGBM \code{spw=1078} collapsed (0.034), rescued to 0.603 via \code{max\_delta\_step}.}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      {\fontsize{7.3}{9.6}\selectfont\textbf{\color{good}3. 95.8\% Real-Data Signal}\\[1pt]
+      \code{BASE-9} (0 synthetic) scores \textbf{0.589} (Valid) and \textbf{0.691} (Test vs 0.722 \code{C-15}) — synthetic lift is a modest +0.030.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+% SLIDE 5 — CALIBRATION RELIABILITY DIAGRAM
+% ===========================================================================
+\begin{frame}[t]{Probability Calibration (Reliability Diagram)}{Fixing 6$\times$ score inflation from 10:1 undersampling with zero PR-AUC loss}
+  \vspace{1pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.43\textwidth}
+      {\fontsize{7.5}{10.0}\selectfont
+      \textbf{\color{bad}Problem:} Champion trained on 10:1 data (9.09\% fraud) vs real Valid (0.605\%). Raw scores average \textbf{3.67\%} (6$\times$ too high) — misleads Mod 6 analysts and dollar-cost math.\par
+      \vspace{5pt}
+      \textbf{\color{good}Solution:} Fit 2-param \textbf{Platt Sigmoid} via 5-fold OOF CV on Valid:\par
+      \vspace{3pt}
+      \centering{\fontsize{7.8}{9.5}\selectfont$p_{\text{cal}} = \sigma\!\big(\mathbf{1.33}\cdot\operatorname{logit}(p_{\text{raw}}) \mathbf{- 2.56}\big)$}\par
+      \vspace{3pt}
+      \raggedright Since $a{=}+1.33 > 0$, mapping is strictly increasing $\Rightarrow$ \textbf{PR-AUC unchanged}.\par
+      \vspace{5pt}
+      \textbf{5-Fold OOF Audit (True Valid = 0.605\%):}\par
+      \vspace{2pt}
+      \setlength{\tabcolsep}{3.2pt}\renewcommand{\arraystretch}{0.95}
+      {\fontsize{6.9}{8.4}\selectfont
+      \begin{tabular}{@{}lrrrr@{}}
+        \toprule
+        Method & Brier & LogLoss & ECE & Mean $p$ \\
+        \midrule
+        Raw \code{under10} & .00972 & .0445 & .0307 & 3.67\% \\
+        Prior-Odds & .00386 & .0160 & .0020 & 0.49\% \\
+        \textbf{Platt (Sel.)} & \textbf{.00345} & \textbf{.0150} & \textbf{.0015} & \textbf{0.60\%} \\
+        Isotonic & .00331 & .0145 & .0003 & 0.61\% \\
+        \bottomrule
+      \end{tabular}}\par
+      \vspace{4pt}
+      {\fontsize{6.9}{8.8}\selectfont\color{muted}Cuts Brier \textbf{$-$64.5\%}, ECE \textbf{21$\times$}; stays smooth \& portable (2 floats in \code{model\_config.json}) vs steppy Isotonic.}}
+    \end{column}
+    \begin{column}{0.55\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=5.6cm,keepaspectratio]{figs/s5_calibration_reliability.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+% SLIDE 6 — COST MODEL, GUARDRAILS & THRESHOLD OPTIMIZATION
+% ===========================================================================
+\begin{frame}[t]{Cost Model, Guardrails \& 3-Tier Threshold Selection}{Optimizing calibrated cutoffs for \code{Approve} / \code{Manual Review} / \code{Auto-Block}}
+  \vspace{1pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.36\textwidth}
+      {\fontsize{7.2}{9.4}\selectfont\textbf{\color{accent}1. Asymmetric Dollar Cost Model}\\[1.5pt]
+      $\cdot$ \textbf{Missed Fraud (FN):} $100\% \times A_i$\\
+      $\cdot$ \textbf{Auto-Block Legit (FP):} $\alpha \times A_i$ ($\alpha{=}5\%$; swept $2\%$--$10\%$)\\
+      $\cdot$ \textbf{Manual Review:} $\$500 + 0.5\%A_i$; $90\%$ catch}
+    \end{column}
+    \begin{column}{0.30\textwidth}
+      {\fontsize{7.2}{9.4}\selectfont\textbf{\color{warn}2. Business Guardrails}\\[1.5pt]
+      $\cdot$ \textbf{Auto-Block $\text{FPR}_{\text{val}} \le 1.51\%$}\\
+      \quad{\color{muted}(from EDA \code{[Q4]} NHIMG 2026)}\\
+      $\cdot$ \textbf{Manual Reviews $\le 50$/step}\\
+      \quad{\color{muted}(1 step = 1 hr; Mod 6 queue cap)}}
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      {\fontsize{7.2}{9.4}\selectfont\textbf{\color{good}3. Grid Search (Valid $\rightarrow$ Freeze)}\\[1.5pt]
+      $\cdot$ Swept $\sim$3,000 $(T_{\text{rev}}, T_{\text{blk}})$ pairs; rejected guardrail violations.\\
+      $\cdot$ \textbf{Frozen:} $T_{\text{rev}}{=}0.010$, $T_{\text{blk}}{=}0.340$\\
+      $\cdot$ Valid cost: \textbf{\$84.6M} (\textbf{$-$94.9\%} vs \$1.67B)}
+    \end{column}
+  \end{columns}
+  \vspace{4pt}
+  \centering
+  \includegraphics[width=\linewidth,height=4.05cm,keepaspectratio]{figs/s6_cost_and_tiers.png}
+\end{frame}
+
+% ===========================================================================
+% SLIDE 7 — HELD-OUT TEST RESULT & EXPLAINABILITY
+% ===========================================================================
+\begin{frame}[t]{Held-Out Test Results \& SHAP Explainability}{Single frozen evaluation on \code{test.parquet} (step $\ge 625$, 89,688 rows, \$2.26B fraud)}
+  \vspace{1pt}
+  \noindent\kpi{Test PR-AUC (C-15 / BASE-9)}{0.7215 / 0.6911}{accent}\hfill%
+  \kpi{Effective Fraud \$ Caught}{97.69\%}{good}\hfill%
+  \kpi{Cost Cut vs Do Nothing}{$-$96.6\% (\$2.19B)}{good}\hfill%
+  \kpi{Mod 6 Export Bundle}{98\,KB + 2 floats}{ink}\par
+  \vspace{4pt}
+  \centering
+  \includegraphics[width=\linewidth,height=3.95cm,keepaspectratio]{figs/s7_test_and_shap.png}\par
+  \vspace{4pt}
+  \raggedright
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      {\fontsize{7.2}{9.3}\selectfont
+      \textbf{Frozen 3-Tier Test Split:} \textbf{95.5\%} auto-approved; Auto-Block stops \textbf{90.9\% of fraud \$} (79.7\% prec, 7.6/step); Review catches 411 more frauds (26.0/step). \textbf{Top 8 SHAP drivers are 100\% real PaySim} (\code{n\_risk\_flags} \#9).}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      {\fontsize{7.2}{9.3}\selectfont
+      \textbf{\color{warn}Mod 6 \& 7 Handoff:} \code{artifacts/model/} passes live 3-tier parity (\code{diff = 2.9e-8}). Note: Auto-Block $\text{FPR}_{\text{val}}$ drifted \textbf{1.21\% $\to$ 2.52\%} on Test (tail volume drop; EDA rule 1.49\% $\to$ 3.67\%) $\Rightarrow$ \textbf{Mod 7 rolling FPR trigger}.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}
