@@ -1,0 +1,16 @@
+feature,mean_abs_shap,group
+type_PAYMENT,0.6489308130138697,Real PaySim
+dest_prior_tx_count,0.6359945572619032,Real PaySim
+hour_of_day,0.6161511356107762,Real PaySim
+log_amount,0.5142055994330077,Real PaySim
+type_CASH_OUT,0.472966885745145,Real PaySim
+type_TRANSFER,0.43183586978795446,Real PaySim
+type_CASH_IN,0.3288113932844039,Real PaySim
+amount_to_type_median,0.20390913423377402,Real PaySim
+n_risk_flags,0.18058350308960466,Synthetic
+is_amount_outlier,0.08101199826752828,Real PaySim
+account_age_ord,0.07624680616103509,Synthetic
+ip_billing_dist_ord,0.05705135156555722,Synthetic
+failed_attempts_ord,0.03552198091185548,Synthetic
+addr_mismatch_ord,0.02316148735451031,Synthetic
+device_status_ord,0.017557848708059504,Synthetic
