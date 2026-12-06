@@ -1,12 +1,12 @@
 """
 Generate tailored, minimal-aesthetic, exact-aspect-ratio figures for the
-7-slide LaTeX Beamer deck (`slides/module5_team_report.tex`).
+12-slide LaTeX Beamer deck (`docs/slides/module5_team_report.tex`).
 
 Visual style: Swiss minimalist (pure white canvas, restrained dark slate + single blue accent
 + semantic green/red highlights, crisp typography sized for 16:9 Beamer slides, zero clutter).
 
 Usage:
-  uv run --with pandas --with numpy --with matplotlib python3 slides/generate_slide_figs.py
+  uv run --with pandas --with numpy --with matplotlib python3 docs/slides/generate_slide_figs.py
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ import matplotlib.patches as patches
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 ART_DIR = ROOT / "artifacts" / "module5"
-FIG_DIR = ROOT / "slides" / "figs"
+FIG_DIR = Path(__file__).resolve().parent / "figs"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 # Restrained minimalist palette
@@ -559,7 +559,6 @@ def main() -> None:
     make_s4_benchmark(bench, summary)
     make_s5_calibration(summary)
     make_s6_cost_tiers(summary)
-    make_s7_test_shap(summary)
     make_s11_test_results(summary)
     make_s12_shap(summary, shap_npz)
     print(f"All slide figures saved to {FIG_DIR}")
