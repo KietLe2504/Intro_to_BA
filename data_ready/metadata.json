@@ -1,0 +1,201 @@
+{
+  "schema_version": "origin-FE-v2-handoff-fixed",
+  "source_branch": "origin/FE",
+  "source_file": "data_synthetic.csv.gz",
+  "target": "isFraud",
+  "meta_columns": [
+    "step",
+    "amount",
+    "type"
+  ],
+  "selected_feature_set": "C_no_balance_clean",
+  "features": [
+    "log_amount",
+    "amount_to_type_median",
+    "is_amount_outlier",
+    "hour_of_day",
+    "type_CASH_IN",
+    "type_CASH_OUT",
+    "type_PAYMENT",
+    "type_TRANSFER",
+    "dest_prior_tx_count",
+    "account_age_ord",
+    "device_status_ord",
+    "failed_attempts_ord",
+    "addr_mismatch_ord",
+    "ip_billing_dist_ord",
+    "n_risk_flags"
+  ],
+  "feature_sets": {
+    "C_no_balance_clean": [
+      "log_amount",
+      "amount_to_type_median",
+      "is_amount_outlier",
+      "hour_of_day",
+      "type_CASH_IN",
+      "type_CASH_OUT",
+      "type_PAYMENT",
+      "type_TRANSFER",
+      "dest_prior_tx_count",
+      "account_age_ord",
+      "device_status_ord",
+      "failed_attempts_ord",
+      "addr_mismatch_ord",
+      "ip_billing_dist_ord",
+      "n_risk_flags"
+    ],
+    "BASE_only_clean": [
+      "log_amount",
+      "amount_to_type_median",
+      "is_amount_outlier",
+      "hour_of_day",
+      "type_CASH_IN",
+      "type_CASH_OUT",
+      "type_PAYMENT",
+      "type_TRANSFER",
+      "dest_prior_tx_count"
+    ]
+  },
+  "changes_from_origin_FE": {
+    "fix_1_dropped_dest_balance": [
+      "errorBalanceDest",
+      "dest_balance_both_zero"
+    ],
+    "fix_2_added_metadata_and_full_train": {
+      "meta_columns_preserved": [
+        "step",
+        "amount",
+        "type"
+      ],
+      "train_exports": [
+        "train_full.parquet",
+        "train_undersampled.parquet"
+      ]
+    },
+    "fix_3_dropped_duplicate_col": {
+      "dropped": "is_dest_merchant",
+      "identical_to": "type_PAYMENT",
+      "mismatches_across_6362620_rows": 0
+    }
+  },
+  "split_steps": [
+    504,
+    624
+  ],
+  "splits": {
+    "train_full": {
+      "file": "train_full.parquet",
+      "rows": 6064036,
+      "fraud": 5621,
+      "non_fraud": 6058415,
+      "fraud_rate_pct": 0.0927,
+      "step_min": 1,
+      "step_max": 504,
+      "total_amount": 1093468603811.72,
+      "fraud_amount": 8127070338.32,
+      "size_mb": 106.16
+    },
+    "train_undersampled": {
+      "file": "train_undersampled.parquet",
+      "rows": 61831,
+      "fraud": 5621,
+      "non_fraud": 56210,
+      "fraud_rate_pct": 9.0909,
+      "step_min": 1,
+      "step_max": 504,
+      "total_amount": 18174959970.18,
+      "fraud_amount": 8127070338.32,
+      "size_mb": 1.46
+    },
+    "valid": {
+      "file": "valid.parquet",
+      "rows": 208896,
+      "fraud": 1264,
+      "non_fraud": 207632,
+      "fraud_rate_pct": 0.6051,
+      "step_min": 505,
+      "step_max": 624,
+      "total_amount": 34359731020.45,
+      "fraud_amount": 1666841736.03,
+      "size_mb": 4.48
+    },
+    "test": {
+      "file": "test.parquet",
+      "rows": 89688,
+      "fraud": 1328,
+      "non_fraud": 88360,
+      "fraud_rate_pct": 1.4807,
+      "step_min": 625,
+      "step_max": 743,
+      "total_amount": 16564609927.6,
+      "fraud_amount": 2262503353.49,
+      "size_mb": 1.97
+    }
+  },
+  "amount_median_by_type": {
+    "CASH_IN": 143399.04,
+    "CASH_OUT": 147357.53,
+    "DEBIT": 3093.13,
+    "PAYMENT": 9524.28,
+    "TRANSFER": 491299.095
+  },
+  "outlier_fence_3xIQR_by_type": {
+    "CASH_IN": 748664.905,
+    "CASH_OUT": 769291.09,
+    "DEBIT": 17622.719999999998,
+    "PAYMENT": 57334.814999999995,
+    "TRANSFER": 3281402.3325
+  },
+  "ordinal_order": {
+    "account_age": [
+      ">1y",
+      "180-365d",
+      "30-180d",
+      "<30d"
+    ],
+    "device_status": [
+      "known",
+      "new",
+      "suspicious"
+    ],
+    "failed_attempts": [
+      "0",
+      "1",
+      "2-3",
+      "4+"
+    ],
+    "addr_mismatch": [
+      "match",
+      "mismatch"
+    ],
+    "ip_billing_dist": [
+      "same_city",
+      "same_country",
+      "foreign_near",
+      "foreign_far"
+    ]
+  },
+  "risk_flag_min_code": {
+    "account_age": 3,
+    "device_status": 1,
+    "failed_attempts": 2,
+    "addr_mismatch": 1,
+    "ip_billing_dist": 2
+  },
+  "train_sampling": {
+    "train_full": "Original distribution; no resampling (use for class_weight / calibration / SMOTE experiments)",
+    "train_undersampled": {
+      "method": "Random undersampling",
+      "negative_to_positive_ratio": 10,
+      "seed": 1,
+      "shuffle_seed": 42
+    }
+  },
+  "valid_test": "Original distribution; no resampling",
+  "scaling": "Not applied (fit scaler on train inside Module 5 pipeline for linear models)",
+  "limitations": [
+    "Synthetic features (account_age_ord..ip_billing_dist_ord, n_risk_flags) were generated using isFraud in origin/FE; always report BASE_only_clean alongside C_no_balance_clean in Module 5.",
+    "dest_prior_tx_count requires a strictly prior-step destination counter when serving live predictions in Module 6.",
+    "Pending team discussion (Item 4): main vs origin/FE branch reconciliation, Data_Dictionary.md update, synthetic generator code commit, and inc_scale=0.25 review — see docs/NOTICE_TEAM_DISCUSSION_MAIN_VS_FE.md."
+  ]
+}

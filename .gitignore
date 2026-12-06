@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Large generated modelling datasets (reproducible via prepare_modelling_data.py)
+data_ready/*.parquet
+data_ready/*.csv
+
+# Keep lightweight tracked metadata
+!data_ready/metadata.json
