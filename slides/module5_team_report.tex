@@ -99,24 +99,17 @@
 % SLIDE 2 — PRE-MODELLING FIXES (PART 1: WHAT CHANGED & WHY)
 % ===========================================================================
 \begin{frame}[t]{Pre-Modelling FE Handoff Fixes}
-  \vspace{4pt}
+  \vspace{8pt}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.50\textwidth}
-      \includegraphics[width=\linewidth,height=4.95cm,keepaspectratio]{figs/s2_dest_balance_drop.png}\par
-      \vspace{8pt}
-      \begin{tikzpicture}
-        \node[draw=good!45, fill=good!6, rounded corners=2.5pt, inner sep=5.5pt,
-              text width=6.6cm, align=left] {%
-          {\fontsize{7.6}{10}\selectfont\color{good}\textbf{Parity Verified:}
-          \color{ink}100\% row-for-row match with \code{origin/FE:FE\_OUTPUT.zip} on all 15 shared features (\code{max diff $\le 3.6\times10^{-6}$}).}
-        };
-      \end{tikzpicture}
+      \vspace{14pt}
+      \includegraphics[width=\linewidth,height=5.2cm,keepaspectratio]{figs/s2_dest_balance_drop.png}
     \end{column}
     \begin{column}{0.47\textwidth}
       {\fontsize{7.8}{10.5}\selectfont\color{ink}
       \textbf{Three targeted fixes before training:}\par
       \vspace{3pt}
-      \begin{itemize}\setlength{\itemsep}{4.5pt}
+      \begin{itemize}\setlength{\itemsep}{5pt}
         \item \textbf{\color{bad}Fix 1 — Remove Destination Balance Leak:}\\
         Dropped \code{errorBalanceDest} \& \code{dest\_balance\_both\_zero}. Both require post-settlement \code{newbalanceDest} (unavailable at Mod 6 API scoring; diagnostic-only in EDA \code{[Q1.4]/[Q3.2]}) and inflated Valid PR-AUC by \textbf{+0.225}.
         \item \textbf{\color{accent}Fix 2 — Keep Metadata \& Export Full Train:}\\
@@ -173,12 +166,11 @@
     \begin{column}{0.48\textwidth}
       {\fontsize{8.4}{10.2}\selectfont\bfseries\color{ink}4 Classifiers × 3 Imbalance Regimes (23 Runs)}\par
       \vspace{3pt}
-      {\fontsize{7.4}{9.8}\selectfont
-      \begin{itemize}\setlength{\itemsep}{2.5pt}
+      {\fontsize{7.6}{10.4}\selectfont
+      \begin{itemize}\setlength{\itemsep}{4pt}
         \item \textbf{Models:} Logistic Regression, Random Forest, LightGBM, XGBoost.
-        \item \textbf{Linear Preprocessing (LR only, Train-fit):} \code{log1p} ($\log(1{+}x)$ compresses heavy tails) + \code{StandardScaler} (mean 0, std 1 so features share one scale).
         \item \textbf{3 Imbalance Regimes:}
-          \begin{itemize}\setlength{\itemsep}{1.5pt}
+          \begin{itemize}\setlength{\itemsep}{2pt}
             \item \code{under\_10to1} (61,831 rows — matches \code{origin/FE})
             \item \code{under\_10to1 + SMOTENC} (2:1, 84,315 rows)
             \item \code{train\_full} (6.06M: unweighted, \code{spw=10}, full \code{balanced}/\code{spw=1078})
@@ -204,26 +196,26 @@
 \end{frame}
 
 % ===========================================================================
-% SLIDE 5 — EVALUATION METRICS & WHY EACH MATTERS
+% SLIDE 5 — EVALUATION METRICS & WHY EACH MATTERS (Simple & Intuitive)
 % ===========================================================================
 \begin{frame}[t]{Evaluation Metrics \& Why Each Matters}
   \vspace{3pt}
-  {\fontsize{7.5}{9.8}\selectfont
-  \renewcommand{\arraystretch}{1.18}
-  \begin{tabular}{@{}p{2.9cm}p{4.3cm}p{6.0cm}@{}}
+  {\fontsize{7.5}{9.9}\selectfont
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{@{}p{2.85cm}p{4.25cm}p{5.95cm}@{}}
     \toprule
-    \textbf{Metric} & \textbf{What It Measures} & \textbf{Why We Track It Here} \\
+    \textbf{Metric} & \textbf{Simple Question It Answers} & \textbf{Why We Need It} \\
     \midrule
-    \textbf{\color{accent}PR-AUC (AP)}\newline{\fontsize{6.6}{8.0}\selectfont\color{muted}(Primary Selection)} & Area under Precision–Recall curve across all thresholds (0 to 1). & Only 0.61\% of Valid is fraud — predicting all-legit gives \textbf{99.4\% accuracy} with 0\% recall. PR-AUC measures rare-fraud top ranking directly. \\
-    \textbf{ROC-AUC} & Probability a random fraud ranks above a random legit tx. & Prevalence-invariant — checks whether ranking stays stable across the 2.4$\times$ Valid $\to$ Test fraud-rate jump. \\
-    \textbf{Brier Score \& ECE} & Avg squared error $(p-y)^2$ and bin-wise $|\text{pred}\% - \text{actual}\%|$. & Measures \textbf{probability honesty} (not ranking) — critical for dollar cost math and Module 6 analyst risk gauges. \\
-    \textbf{Precision / Recall / F1 / P@K} & Alert accuracy, fraud capture rate, and top-$K$ queue precision. & Translates ranking into concrete alert quality at the operating cutoff and top-100 / top-1000 review queues. \\
-    \textbf{VDR @ 1.51\% FPR \& Total \$ Cost} & Fraud dollars stopped inside EDA's 1.51\% legit-value limit; total \$ loss. & Directly connects modeling to business impact and beats our team's EDA \code{[Q4]} rule baselines on the same scoreboard. \\
+    \textbf{\color{accent}PR-AUC (AP)}\newline{\fontsize{6.8}{8.2}\selectfont\color{muted}(Main Score)} & Do real frauds float to the very top of the alert list? & Only 0.6\% of Valid is fraud — saying ``Legit'' every time gives \textbf{99.4\% accuracy}! PR-AUC catches that trick and rewards catching frauds with few false alarms. \\
+    \textbf{ROC-AUC} & How well does the model separate fraud from legit overall? & Stays fair even when the fraud rate jumps 2.4$\times$ from Valid to Test — confirms the model didn't overfit. \\
+    \textbf{Brier \& ECE} & When the model says ``30\% fraud,'' is it really 30\%? & Checks if probabilities are \textbf{honest} (like a weather forecast) — needed for dollar cost math and the Mod 6 analyst UI. \\
+    \textbf{Precision / Recall / F1 / P@K} & How accurate are our alerts, and how many frauds did we catch? & Shows real alert quality at our cutoff and in the top-100 / top-1000 riskiest orders. \\
+    \textbf{VDR @ 1.51\% FPR \& Total \$ Cost} & How many fraud dollars did we save vs. customer friction? & Measures real business impact in dollars and compares directly against our team's EDA \code{[Q4]} rules. \\
     \bottomrule
   \end{tabular}}\par
   \vspace{6pt}
-  {\fontsize{7.4}{9.5}\selectfont\color{muted}
-  \textbf{Evaluation Scope:} All models train on all 5 transaction types (general Module 6 API contract) and are audited both overall and on the in-scope \code{TRANSFER + CASH\_OUT} slice (matching EDA \code{[Q4]}).}
+  {\fontsize{7.5}{9.8}\selectfont\color{muted}
+  \textbf{Scope:} Models train on all 5 transaction types (so the Mod 6 API accepts any order) and are checked both overall and on \code{TRANSFER + CASH\_OUT} only (matching EDA \code{[Q4]}).}
 \end{frame}
 
 % ===========================================================================
