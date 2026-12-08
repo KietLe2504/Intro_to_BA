@@ -19,13 +19,18 @@ docs/slides/*.fls
 docs/slides/*.fdb_latexmk
 
 # Large generated modelling datasets & intermediate binary outputs
-data_ready/*.parquet
+# (train_full.parquet is 107 MB > GitHub 100 MB limit; regenerate via prepare_modelling_data.py)
+data_ready/train_full.parquet
 data_ready/*.csv
-artifacts/module5/*.parquet
 artifacts/module5/*.npz
 *.schema.json
 *.table.json
 
-# Keep lightweight tracked metadata & deployment model bundle
+# Keep lightweight tracked metadata, compact splits/predictions & deployment bundle
 !data_ready/metadata.json
+!data_ready/train_undersampled.parquet
+!data_ready/valid.parquet
+!data_ready/test.parquet
+!artifacts/module5/valid_predictions.parquet
+!artifacts/module5/test_predictions.parquet
 !artifacts/model/*
