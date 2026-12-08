@@ -26,6 +26,10 @@ artifacts/module5/*.npz
 *.schema.json
 *.table.json
 
+assignment
+process.ipynb
+data.csv
+
 # Keep lightweight tracked metadata & deployment model bundle
 !data_ready/metadata.json
 !artifacts/model/*
