@@ -9,8 +9,12 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from app.synth import generate
+from ui import theme
+from ui.theme import AMBER, BLUE, GREEN, GREY, ORANGE, PURPLE, RED, TEAL, chart, kpi_card, panel, pill
 
-st.set_page_config(page_title="Fraud Analyst Console", page_icon="🛡️", layout="wide")
+st.set_page_config(page_title="FraudShield Console", page_icon="🛡️", layout="wide")
+theme.inject()
+st.logo(str(ROOT / "ui" / "assets" / "logo.svg"), size="large")
 
 API_URL = os.environ.get("API_URL", "").rstrip("/")
 ART = Path(os.environ.get("ARTIFACT_DIR", ROOT / "artifacts"))
@@ -21,24 +25,8 @@ T_REV, T_BLK, T_BIN = POL["t_review"], POL["t_block"], POL["t_binary_guarded"]
 GUARD = CA["fpr_value_guardrail"]
 FIELDS = ["type", "amount", "step", "hour_of_day", "nameDest", "dest_prior_tx_count", "account_age",
           "device_status", "failed_attempts", "addr_mismatch", "ip_billing_dist"]
-GREEN, AMBER, RED, BLUE = "#2e9e5b", "#e0a100", "#d64545", "#3b82c4"
+ss = st.session_state
 
-st.markdown("""
-<style>
-.tile{border:1px solid rgba(128,128,128,.35);border-left:6px solid var(--c,#6b7a90);border-radius:12px;
-      padding:12px 16px;background:rgba(128,128,128,.09);min-height:128px;box-sizing:border-box}
-.tile .l{font-size:.70rem;letter-spacing:.07em;text-transform:uppercase;opacity:.7}
-.tile .v{font-size:1.4rem;font-weight:700;line-height:1.35;word-break:break-word}
-.tile .s{font-size:.78rem;opacity:.75}
-.ok{--c:#2e9e5b}.warn{--c:#e0a100}.bad{--c:#d64545}.neu{--c:#6b7a90}
-.chip{display:inline-block;padding:4px 12px;border-radius:999px;font-size:.82rem;margin:3px 6px 3px 0;border:1px solid}
-.chip.up{background:rgba(214,69,69,.15);border-color:#d64545}
-.chip.down{background:rgba(46,158,91,.15);border-color:#2e9e5b}
-.riskbar{height:12px;border-radius:6px;background:rgba(128,128,128,.28);overflow:hidden;margin-top:6px}
-.riskbar>div{height:100%;background:linear-gradient(90deg,#e0a100,#d64545)}
-.stat{border-radius:12px;padding:14px 16px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.07)}
-.stat .n{font-size:1.9rem;font-weight:700}.stat .t{font-size:.8rem;opacity:.75}
-</style>""", unsafe_allow_html=True)
 
 # ------------------------------------------------------------------ scoring
 @st.cache_resource
@@ -48,13 +36,17 @@ def engine():
 
 def _score(recs, explain):
     if API_URL:
-        import httpx
-        out = []
-        for i in range(0, len(recs), 1000):
-            r = httpx.post(f"{API_URL}/score_batch?explain={'true' if explain else 'false'}",
-                           json={"transactions": recs[i:i + 1000]}, timeout=300)
-            r.raise_for_status(); out += r.json()["results"]
-        return out
+        try:
+            import httpx
+            out = []
+            for i in range(0, len(recs), 1000):
+                r = httpx.post(f"{API_URL}/score_batch?explain={'true' if explain else 'false'}",
+                               json={"transactions": recs[i:i + 1000]}, timeout=300)
+                r.raise_for_status(); out += r.json()["results"]
+            return out
+        except Exception as e:       # API down / outdated / rejected a batch: keep the app usable
+            st.warning(f"Scoring API call failed ({type(e).__name__}: {str(e)[:120]}). Scored in-process instead; "
+                       "restart the API (uvicorn) to use it again.", icon="⚠️")
     return engine().score_many(recs, explain=explain, update_state=False)
 
 def score_df(df: pd.DataFrame) -> pd.DataFrame:
@@ -71,32 +63,76 @@ def score_df(df: pd.DataFrame) -> pd.DataFrame:
         df.loc[m, "reasons"] = [", ".join(f"{r['feature']}({r['shap']:+.2f})" for r in o.get("top_reasons", [])) for o in ex]
     return df
 
-# ------------------------------------------------------------------ sidebar / state
-ss = st.session_state
-st.sidebar.title("🛡️ Fraud Console")
-page = st.sidebar.radio("Screen", ["🧑‍💼 Human review", "💰 Business cost"], label_visibility="collapsed")
-st.sidebar.divider()
-st.sidebar.subheader("Simulation")
-seed = st.sidebar.number_input("Seed", 0, 9999, 7)
-per_step = st.sidebar.slider("Transactions / step", 200, 2000, 500, 100)
-n_steps = st.sidebar.slider("Steps in session", 6, 48, 24)
-alpha = st.sidebar.slider("α: false auto-block cost", 0.01, 0.15, 0.05, 0.01)
-cap = st.sidebar.slider("Review cap / step", 5, 100, int(CA["review_max_per_step"]), 5)
-sig = (seed, per_step, n_steps)
-if st.sidebar.button("Reset simulation") or ss.get("sig") != sig:
-    with st.spinner(f"Scoring {per_step * n_steps:,} synthetic transactions..."):
-        df0 = score_df(generate(per_step, 0, n_steps, seed=int(seed)))
-    ss.update(sig=sig, df=df0, step=0, decisions={}, review_active=False, feedback=None, last_tick=0.0)
+REAL = ROOT / "data" / "test_sample.parquet"
+
+@st.cache_data
+def load_real() -> pd.DataFrame:
+    """Held-out Test sample: decode ordinal codes back to raw categories so rows go through the real scoring path."""
+    x = pd.read_parquet(REAL)
+    out = pd.DataFrame({"orig_step": x.step.astype(int), "type": x["type"].astype(str), "amount": x.amount.astype(float),
+                        "hour_of_day": x.hour_of_day.astype(int), "nameDest": "—",
+                        "dest_prior_tx_count": x.dest_prior_tx_count.astype(int), "is_fraud": x.isFraud.astype(int)})
+    for c, order in CFG["ordinal_order"].items():
+        out[c] = [order[int(i)] for i in x[c + "_ord"]]
+    ranks = {v: i for i, v in enumerate(sorted(out.orig_step.unique()))}
+    out["step"] = out.orig_step.map(ranks)
+    return out.reset_index(drop=True)
+
+
+# ------------------------------------------------------------------ navigation (pages are defined below)
+def _overview(): page_overview()
+def _review(): page_review()
+def _business(): page_business()
+def _monitoring():
+    from ui.monitoring_page import render
+    render(mon)
+
+pg = st.navigation([
+    st.Page(_overview, title="Overview", icon=":material/dashboard:", default=True),
+    st.Page(_review, title="Human review", icon=":material/fact_check:", url_path="review"),
+    st.Page(_business, title="Business cost", icon=":material/payments:", url_path="cost"),
+    st.Page(_monitoring, title="Monitoring", icon=":material/monitoring:", url_path="monitoring"),
+])
+
+# ------------------------------------------------------------------ sidebar: stream clock + simulation settings
+sources = ["Synthetic stream"] + (["Real PaySim test sample"] if REAL.exists() else [])
+with st.sidebar.expander("⚙️ Config"):
+    st.markdown("**Data**")
+    source = st.radio("Data source", sources, help="Real = stratified sample of the Module 5 Valid/Test splits. Used by every screen.")
+    is_real = source.startswith("Real")
+    if is_real:
+        n_steps = int(load_real().step.nunique())
+        seed, per_step = 0, int(load_real().groupby("step").size().mean())
+        st.caption(f"{len(load_real()):,} real transactions · {n_steps} steps (Test steps "
+                   f"{int(load_real().orig_step.min())}–{int(load_real().orig_step.max())})")
+    else:
+        seed = st.number_input("Seed", 0, 9999, 7)
+        per_step = st.slider("Transactions / step", 200, 2000, 500, 100)
+        n_steps = st.slider("Steps in session", 6, 48, 24)
+    st.markdown("**Cost model**")
+    alpha = st.slider("α: false auto-block cost", 0.01, 0.15, 0.05, 0.01)
+    cap = st.slider("Review cap / step", 5, 100, int(CA["review_max_per_step"]), 5)
+    from ui.monitoring_page import config_controls
+    mon = config_controls(is_real, seed, per_step, n_steps)
+    reset = st.button("Reset simulation", width="stretch")
+sig = (source, seed, per_step, n_steps)
+if reset or ss.get("sig") != sig:
+    with st.spinner("Scoring transactions..."):
+        raw = load_real() if is_real else generate(per_step, 0, n_steps, seed=int(seed))
+        df0 = score_df(raw)
+    ss.update(sig=sig, df=df0, step=max(1, n_steps // 3), decisions={}, review_active=False, feedback=None, last_tick=0.0)
 df = ss.df
-st.sidebar.divider()
-st.sidebar.subheader("Stream clock")
-st.sidebar.progress(ss.step / n_steps, text=f"Step {ss.step}/{n_steps}  (1 step = 1 simulated hour)")
+
+st.sidebar.markdown("**Stream clock**")
+st.sidebar.progress(ss.step / n_steps, text=f"Step {ss.step}/{n_steps} · 1 step = 1 simulated hour")
 b1, b2 = st.sidebar.columns(2)
 if b1.button("+1 step", disabled=ss.step >= n_steps, width="stretch"):
     ss.step += 1; st.rerun()
 if b2.button("Run to end", disabled=ss.step >= n_steps, width="stretch"):
     ss.step = n_steps; st.rerun()
-st.sidebar.caption("Synthetic data: labels are simulated, numbers are illustrative.")
+st.sidebar.caption("Real Test sample: true PaySim labels (risk signals are synthetic by design)." if is_real
+                   else "Synthetic data: labels are simulated, numbers are illustrative.")
+
 
 # ------------------------------------------------------------------ economics (vectorised)
 def review_cap_mask(frame: pd.DataFrame, cap_: int) -> pd.Series:
@@ -133,8 +169,114 @@ def econ(frame: pd.DataFrame, dec: dict) -> pd.DataFrame:
     d["n_review"] = (rev & incap).astype(int)
     return d
 
-def chart(c, h=280):
-    st.altair_chart(c.properties(height=h), width="stretch")
+
+# ------------------------------------------------------------------ shared case helpers
+ANALYSTS = ["Analyst 1", "Analyst 2", "Analyst 3", "Analyst 4"]
+SEV_COL = {"Critical": RED, "High": ORANGE, "Medium": AMBER}
+SEV_PILL = {"Critical": "crit", "High": "high", "Medium": "med"}
+
+def risk_index(p: float) -> int:
+    """0-100 view of the calibrated probability: 100 = the auto-block threshold."""
+    return int(round(min(p / T_BLK, 1) * 100))
+
+def severity(p: float) -> str:
+    return "Critical" if p >= 0.70 * T_BLK else "High" if p >= 0.35 * T_BLK else "Medium"
+
+def pending_queue(frame, decisions):
+    inc = review_cap_mask(frame, cap)
+    q = frame[inc & (frame.step < ss.step) & ~frame.index.isin(list(decisions))].copy()
+    q["rank"] = q.cal_prob * q.amount
+    return q.sort_values(["step", "rank"], ascending=[True, False])
+
+def header_chips():
+    return [("Real Test sample" if is_real else "Synthetic stream", "info"), (f"Step {ss.step}/{n_steps}", "grey"), ("Demo", "grey")]
+
+
+# ------------------------------------------------------------------ OVERVIEW
+def page_overview():
+    theme.page_header("Overview", "Alerts, review queue and analyst workload for the traffic seen so far", header_chips())
+    seen = df[df.step < ss.step]
+    inc = review_cap_mask(seen, cap)
+    rev = seen[seen.action == "MANUAL_REVIEW"]
+    rev_in = rev[inc.loc[rev.index]]
+    done = rev_in.index.isin(list(ss.decisions))
+    open_cases = rev_in[~done]
+    n_open, n_res = len(open_cases), int(done.sum())
+    n_unrev = len(rev) - len(rev_in)
+    blocked = seen[seen.action == "AUTO_BLOCK"]
+    flagged = seen[seen.action != "APPROVE"]
+    sev_open = open_cases.cal_prob.map(severity).value_counts()
+    theme.hero("Hello, analyst 👋", f"{n_open} case{'s' if n_open != 1 else ''} are waiting for review · "
+               f"{len(blocked)} transactions were auto-blocked so far.")
+
+    k = st.columns(4)
+    with k[0]:
+        kpi_card("Flagged transactions", f"{len(flagged):,}", f"${flagged.amount.sum() / 1e6:,.1f}M value · {len(flagged) / max(len(seen), 1) * 100:.1f}% of traffic",
+                 BLUE, "🚩")
+    with k[1]:
+        crit = int(sev_open.get("Critical", 0))
+        kpi_card("Open cases", "", "awaiting an analyst decision", AMBER, "📂",
+                 value_html=f'{n_open} <span style="color:{RED};font-size:1rem;font-weight:700">· {crit} Critical</span>')
+    with k[2]:
+        ri = int(round(flagged.cal_prob.map(risk_index).mean())) if len(flagged) else 0
+        kpi_card("Avg risk index", f"{ri}", "0–100 · 100 = auto-block line", ORANGE if ri >= 50 else TEAL, "🎯",
+                 delta="Higher is riskier", delta_kind="flat")
+    with k[3]:
+        rate = n_res / max(n_res + n_open, 1)
+        kpi_card("Case resolution rate", f"{rate * 100:.1f}%", f"{n_res} resolved of {n_res + n_open} review cases", GREEN, "✅", bar=rate)
+    st.write("")
+
+    r2 = st.columns([1.15, 1.5, 1.05])
+    with r2[0]:
+        panel("Alerts by transaction type", "Flagged transactions so far")
+        t = flagged["type"].value_counts().rename_axis("Type").reset_index(name="n")
+        pal = dict(zip(["CASH_OUT", "TRANSFER", "PAYMENT", "CASH_IN", "DEBIT"], [BLUE, PURPLE, ORANGE, TEAL, GREY]))
+        theme.donut(t, "Type", "n", {k_: pal[k_] for k_ in t.Type}, f"{len(flagged):,}", "alerts")
+    with r2[1]:
+        panel("Alert volume trend", "Flagged transactions per step")
+        tr = flagged.groupby(["step", "action"]).size().rename("n").reset_index()
+        tr["Alert"] = tr.action.map({"AUTO_BLOCK": "Auto-blocked", "MANUAL_REVIEW": "Manual review"})
+        chart(alt.Chart(tr).mark_area(opacity=.75, line=True).encode(
+            x=alt.X("step:Q", title="Step (simulated hour)"), y=alt.Y("n:Q", title="alerts", stack=True),
+            color=alt.Color("Alert:N", scale=alt.Scale(domain=["Auto-blocked", "Manual review"], range=[RED, BLUE]), legend=alt.Legend(orient="bottom", title=None)),
+            tooltip=["step", "Alert", "n"]), 210)
+    with r2[2]:
+        panel("Open cases by severity", "Critical = close to the block line")
+        sv = pd.DataFrame({"Severity": ["Medium", "High", "Critical"], "Cases": [int(sev_open.get(s, 0)) for s in ["Medium", "High", "Critical"]]})
+        chart(alt.Chart(sv).mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=46).encode(
+            x=alt.X("Severity:N", sort=["Medium", "High", "Critical"], title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("Cases:Q", title=None),
+            color=alt.Color("Severity:N", scale=alt.Scale(domain=list(SEV_COL), range=list(SEV_COL.values())), legend=None),
+            tooltip=["Severity", "Cases"]), 210)
+
+    r3 = st.columns([2.3, 1.15, 1.15])
+    with r3[0]:
+        panel("Needs attention", "Open cases ranked by risk")
+        top = open_cases.sort_values("cal_prob", ascending=False).head(6)
+        if top.empty:
+            st.info("No open cases. Advance the stream clock or review is up to date.")
+        else:
+            rows = []
+            for idx, r in top.iterrows():
+                s = severity(r.cal_prob)
+                rows.append([theme.badge(risk_index(r.cal_prob), SEV_COL[s]),
+                             f'<b>{html.escape(r["type"])}</b> · #{idx}<div class="sub">step {int(r.step)} · hour {int(r.hour_of_day):02d}:00</div>',
+                             f"${r.amount:,.0f}", pill(s, SEV_PILL[s]), ANALYSTS[idx % 4]])
+            theme.table(["Risk", "Case", "Amount", "Severity", "Assigned"], rows)
+    with r3[1]:
+        panel("Cases by status", "All flagged transactions")
+        stt = pd.DataFrame({"Status": ["Open", "Resolved", "Auto-blocked", "Not reviewed"], "n": [n_open, n_res, len(blocked), n_unrev]})
+        theme.donut(stt, "Status", "n", {"Open": AMBER, "Resolved": GREEN, "Auto-blocked": RED, "Not reviewed": GREY}, f"{int(stt.n.sum()):,}", "cases")
+    with r3[2]:
+        panel("Analyst workload", "Active cases per analyst (simulated round-robin)")
+        act = open_cases.index.to_series().mod(4).value_counts()
+        res = pd.Series(list(ss.decisions)).mod(4).value_counts() if ss.decisions else pd.Series(dtype=int)
+        mx = max(int(act.max()) if len(act) else 0, 1)
+        for i, a in enumerate(ANALYSTS):
+            n_a, n_r = int(act.get(i, 0)), int(res.get(i, 0))
+            st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:.88rem;margin-top:8px"><b>{a}</b>'
+                        f'<span>{n_a} active · {n_r} done</span></div><div class="bar" style="--a:{PURPLE}"><div style="width:{n_a / mx * 100:.0f}%"></div></div>',
+                        unsafe_allow_html=True)
+
 
 # ------------------------------------------------------------------ HUMAN REVIEW
 FEAT_NAME = {"log_amount": "Amount", "amount_to_type_median": "Amount vs typical", "is_amount_outlier": "Amount outlier",
@@ -150,27 +292,19 @@ SEV = {"device_status": {"known": "ok", "new": "warn", "suspicious": "bad"},
 LABEL = {"device_status": "Device", "account_age": "Account age", "failed_attempts": "Failed attempts",
          "addr_mismatch": "Address vs billing", "ip_billing_dist": "IP vs billing"}
 
-def tile(label, value, sub="", sev="neu", extra="", h=128):
+def tile(label, value, sub="", sev="neu", extra="", h=118):
     st.markdown(f'<div class="tile {sev}" style="min-height:{h}px;margin-bottom:10px"><div class="l">{html.escape(label)}</div>'
                 f'<div class="v">{html.escape(str(value))}</div><div class="s">{html.escape(sub)}</div>{extra}</div>',
                 unsafe_allow_html=True)
-
-def pending_queue(frame, decisions):
-    inc = review_cap_mask(frame, cap)
-    q = frame[inc & (frame.step < ss.step) & ~frame.index.isin(list(decisions))].copy()
-    q["rank"] = q.cal_prob * q.amount
-    return q.sort_values(["step", "rank"], ascending=[True, False])
 
 def record(idx, choice):
     row = ss.df.loc[idx]; fraud = int(row.is_fraud) == 1
     ss.decisions[idx] = choice
     correct = (choice == "fraud") == fraud
     if correct:
-        msg = ("✅ Correct — confirmed fraud, ${:,.0f} stopped.".format(row.amount) if fraud
-               else "✅ Correct — legitimate transaction approved.")
+        msg = ("Correct — confirmed fraud, ${:,.0f} stopped.".format(row.amount) if fraud else "Correct — legitimate transaction approved.")
     else:
-        msg = ("❌ Wrong — fraud approved, ${:,.0f} lost.".format(row.amount) if fraud
-               else "❌ Wrong — legitimate customer blocked (false alarm).")
+        msg = ("Wrong — fraud approved, ${:,.0f} lost.".format(row.amount) if fraud else "Wrong — legitimate customer blocked (false alarm).")
     ss.feedback = (correct, msg)
     try:
         DECISION_LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -182,9 +316,12 @@ def record(idx, choice):
         pass
 
 def show_case(idx, r):
-    st.markdown(f"#### Case #{idx} · step {int(r.step)}")
+    s = severity(r.cal_prob)
+    st.markdown(f'<div style="display:flex;align-items:center;gap:.7rem;margin-bottom:.6rem">{theme.badge(risk_index(r.cal_prob), SEV_COL[s])}'
+                f'<div><div style="font-weight:800;font-size:1.15rem">Case #{idx}</div><div class="sub">step {int(r.step)} · assigned to {ANALYSTS[idx % 4]}</div></div>'
+                f'<div style="margin-left:auto">{pill(s, SEV_PILL[s])}</div></div>', unsafe_allow_html=True)
     k = st.columns(4)
-    with k[0]: tile("Type", r["type"], f"to {r.nameDest}")
+    with k[0]: tile("Type", r["type"], f"to {r.nameDest}" if r.nameDest != "—" else "")
     with k[1]:
         x = r.amount / MED[r["type"]]
         tile("Amount", f"${r.amount:,.0f}", f"{x:.1f}× typical {r['type']}", "bad" if x >= 5 else "warn" if x >= 2 else "ok")
@@ -202,17 +339,13 @@ def show_case(idx, r):
     chips = "".join(
         f'<span class="chip {"up" if float(v) > 0 else "down"}">{"▲" if float(v) > 0 else "▼"} {html.escape(FEAT_NAME.get(f, f))} {float(v):+.2f}</span>'
         for f, v in re.findall(r"(\w+)\(([+-][\d.]+)\)", r.reasons))
-    st.markdown(f"**Why the model flagged it** (SHAP · red raises risk, green lowers it)<br>{chips}", unsafe_allow_html=True)
+    st.markdown(f"**Why the model flagged it** <span class='sub'>SHAP · red raises risk, green lowers it</span><br>{chips}", unsafe_allow_html=True)
     a, b, _ = st.columns([1, 1, 3])
     a.button("✅ Approve", key=f"a{idx}", type="secondary", width="stretch", on_click=record, args=(idx, "approve"))
     b.button("🚫 Confirm fraud", key=f"f{idx}", type="primary", width="stretch", on_click=record, args=(idx, "fraud"))
 
-def stat_block(n, t, sev):
-    st.markdown(f'<div class="stat" style="border-left:6px solid {sev}"><div class="n">{n}</div><div class="t">{t}</div></div>',
-                unsafe_allow_html=True)
-
 def review_stats():
-    st.subheader("Analyst performance")
+    st.markdown("### Analyst performance")
     if not ss.decisions:
         st.info("No decisions yet. Start a session and review some cases.")
         return
@@ -223,50 +356,56 @@ def review_stats():
     fp, tn = int(((d.dec == "fraud") & ~fr).sum()), int(((d.dec == "approve") & ~fr).sum())
     ok, bad = tp + tn, fp + fn
     m = st.columns(4)
-    with m[0]: stat_block(len(d), "Cases reviewed", BLUE)
-    with m[1]: stat_block(ok, "Correct decisions", GREEN)
-    with m[2]: stat_block(bad, "Wrong decisions", RED)
-    with m[3]: stat_block(f"{ok / len(d) * 100:.1f}%", "Accuracy", BLUE)
+    with m[0]: kpi_card("Cases reviewed", f"{len(d)}", "decisions this simulation", BLUE, "🗂️")
+    with m[1]: kpi_card("Correct decisions", f"{ok}", f"{tp} fraud caught · {tn} legit approved", GREEN, "✅")
+    with m[2]: kpi_card("Wrong decisions", f"{bad}", f"{fn} fraud missed · {fp} false alarms", RED, "❌")
+    with m[3]: kpi_card("Accuracy", f"{ok / len(d) * 100:.1f}%", "correct ÷ reviewed", TEAL, "🎯", bar=ok / len(d))
+    st.write("")
     left, right = st.columns([3, 2])
     out = pd.DataFrame({"Outcome": ["Fraud caught", "Legit approved", "False alarm", "Fraud missed"],
                         "Cases": [tp, tn, fp, fn], "Right?": ["Correct", "Correct", "Wrong", "Wrong"]})
     with left:
-        chart(alt.Chart(out).mark_bar(cornerRadiusEnd=4).encode(
-            y=alt.Y("Outcome:N", sort=list(out.Outcome), title=None), x=alt.X("Cases:Q"),
+        panel("Decision outcomes", "What the analyst did vs the true label")
+        chart(alt.Chart(out).mark_bar(cornerRadiusEnd=6).encode(
+            y=alt.Y("Outcome:N", sort=list(out.Outcome), title=None, axis=alt.Axis(labelOverlap=False, labelLimit=140)), x=alt.X("Cases:Q", axis=alt.Axis(tickMinStep=1, format="d")),
             color=alt.Color("Right?:N", scale=alt.Scale(domain=["Correct", "Wrong"], range=[GREEN, RED]), legend=alt.Legend(orient="bottom", title=None)),
-            tooltip=["Outcome", "Cases"]), 230)
+            tooltip=["Outcome", "Cases"]), 220)
     with right:
+        panel("Money impact", "Value of fraud in reviewed cases")
         c = st.columns(2)
-        with c[0]: stat_block(f"${d.loc[fr & (d.dec == 'fraud'), 'amount'].sum() / 1e6:,.2f}M", "Fraud value stopped", GREEN)
-        with c[1]: stat_block(f"${d.loc[fr & (d.dec == 'approve'), 'amount'].sum() / 1e6:,.2f}M", "Fraud value let through", RED)
+        stopped, through = d.loc[fr & (d.dec == "fraud"), "amount"].sum(), d.loc[fr & (d.dec == "approve"), "amount"].sum()
+        with c[0]: kpi_card("Value stopped", f"${stopped / 1e6:,.2f}M", "fraud blocked by you", GREEN, "🛡️")
+        with c[1]: kpi_card("Let through", f"${through / 1e6:,.2f}M", "fraud you approved", RED, "⚠️")
         st.caption(f"Fraud found {tp}/{tp + fn} ({tp / max(tp + fn, 1) * 100:.0f}% of fraud in reviewed cases) · "
                    f"false alarms {fp}/{fp + tn} of legitimate cases. Decisions are logged to `{DECISION_LOG.name}`.")
 
 def page_review():
-    st.title("Human review")
-    st.caption("Only transactions with a risk score in the manual-review band reach the analyst; "
-               "scores below it are auto-approved and scores above it are auto-blocked.")
-    top = st.columns([1.3, 1, 3])
-    if not ss.review_active:
-        if top[0].button("▶ Start review session", type="primary", width="stretch"):
-            ss.review_active, ss.feedback = True, None; st.rerun()
-    elif top[0].button("⏹ Stop session", width="stretch"):
-        ss.review_active = False; st.rerun()
+    theme.page_header("Human review", "Only transactions inside the manual-review band reach the analyst; "
+                      "lower scores are auto-approved, higher scores auto-blocked", header_chips())
     pend = pending_queue(df, ss.decisions)
-    if ss.review_active:
-        while pend.empty and ss.step < n_steps:          # analyst waits for the next hour of traffic
-            ss.step += 1; pend = pending_queue(df, ss.decisions)
-        top[2].markdown(f"🟢 **Session running** · step {ss.step}/{n_steps} · **{len(pend)}** cases waiting")
-    else:
-        top[2].markdown("⚪ Session stopped")
+    with st.container(border=True):
+        top = st.columns([1.3, 3])
+        if not ss.review_active:
+            if top[0].button("▶ Start review session", type="primary", width="stretch"):
+                ss.review_active, ss.feedback = True, None; st.rerun()
+        elif top[0].button("⏹ Stop session", width="stretch"):
+            ss.review_active = False; st.rerun()
+        if ss.review_active:
+            while pend.empty and ss.step < n_steps:          # analyst waits for the next hour of traffic
+                ss.step += 1; pend = pending_queue(df, ss.decisions)
+            top[1].markdown(f"{pill('Session running', 'ok')} &nbsp; step **{ss.step}/{n_steps}** · **{len(pend)}** cases waiting",
+                            unsafe_allow_html=True)
+        else:
+            top[1].markdown(f"{pill('Session stopped', 'grey')} &nbsp; <span class='sub'>press start to receive cases</span>", unsafe_allow_html=True)
     if ss.feedback:
-        (st.success if ss.feedback[0] else st.error)(ss.feedback[1])
+        theme.banner(0 if ss.feedback[0] else 2, "Correct" if ss.feedback[0] else "Wrong", ss.feedback[1].split("— ", 1)[-1])
     if ss.review_active:
         if pend.empty:
-            st.success("🏁 All review cases for this simulation are done.")
+            theme.banner(0, "All done", "every review case in this simulation has been handled")
             ss.review_active = False
         else:
-            show_case(pend.index[0], pend.iloc[0])
+            with st.container(border=True):
+                show_case(pend.index[0], pend.iloc[0])
     else:
         st.info("Press **Start review session** to receive cases. Each decision is checked against the true label and counted below.")
     with st.expander("Demo tools"):
@@ -276,14 +415,10 @@ def page_review():
                 catch = rng.random() < 0.9
                 ss.decisions[idx] = "fraud" if (r.is_fraud and catch) or (not r.is_fraud and rng.random() < 0.02) else "approve"
             st.rerun()
-    st.divider()
     review_stats()
 
-# ------------------------------------------------------------------ BUSINESS COST
-def kpi(label, value, sub, color):
-    st.markdown(f'<div class="stat" style="border-left:6px solid {color}"><div class="t">{label}</div>'
-                f'<div class="n">{value}</div><div class="t">{sub}</div></div>', unsafe_allow_html=True)
 
+# ------------------------------------------------------------------ BUSINESS COST
 def dashboard():
     seen = df[df.step < ss.step]
     if seen.empty:
@@ -297,11 +432,14 @@ def dashboard():
     block_prec = tot.n_block_fraud / max(tot.n_block, 1)
     fpr = tot.fp_block_amt / max(tot.legit_amt, 1)
     k = st.columns(5)
-    with k[0]: kpi("Fraud that occurred", f"${tot.fraud_amt / 1e6:,.1f}M", f"{int(E.is_fraud.sum()):,} fraudulent transactions", RED)
-    with k[1]: kpi("Fraud value stopped", f"{vdr * 100:.1f}%", f"${tot.caught / 1e6:,.1f}M caught (block + review)", GREEN)
-    with k[2]: kpi("Loss avoided", f"${avoided / 1e6:,.1f}M", f"{avoided / max(tot.cost_none, 1) * 100:.1f}% less than doing nothing", GREEN)
-    with k[3]: kpi("Block precision", f"{block_prec * 100:.1f}%", f"{int(tot.n_block_fraud)} of {int(tot.n_block)} auto-blocks were real fraud", BLUE)
-    with k[4]: kpi("Auto-block FPR (value)", f"{fpr * 100:.2f}%", f"guardrail {GUARD * 100:.2f}% · " + ("OK" if fpr <= GUARD else "BREACH"), GREEN if fpr <= GUARD else RED)
+    with k[0]: kpi_card("Fraud that occurred", f"${tot.fraud_amt / 1e6:,.1f}M", f"{int(E.is_fraud.sum()):,} fraudulent transactions", RED, "⚠️")
+    with k[1]: kpi_card("Fraud value stopped", f"{vdr * 100:.1f}%", f"${tot.caught / 1e6:,.1f}M caught (block + review)", GREEN, "🛡️", bar=vdr)
+    with k[2]: kpi_card("Loss avoided", f"${avoided / 1e6:,.1f}M", f"{avoided / max(tot.cost_none, 1) * 100:.1f}% less than doing nothing", TEAL, "💵")
+    with k[3]: kpi_card("Block precision", f"{block_prec * 100:.1f}%", f"{int(tot.n_block_fraud)} of {int(tot.n_block)} auto-blocks were real fraud", BLUE, "🎯", bar=block_prec)
+    with k[4]:
+        ok = fpr <= GUARD
+        kpi_card("Auto-block FPR (value)", f"{fpr * 100:.2f}%", f"guardrail {GUARD * 100:.2f}%", GREEN if ok else RED, "⚖️",
+                 delta="Within guardrail" if ok else "Breach", delta_kind="up" if ok else "down")
     st.write("")
 
     g = E.groupby("step").sum(numeric_only=True)
@@ -311,90 +449,84 @@ def dashboard():
     leg = alt.Legend(orient="bottom", title=None)
     xs = alt.X("step:Q", title="Step (simulated hour)")
 
-    # 1 cumulative cost, 2 loss avoided
     long = pd.concat([pd.DataFrame({"step": cum.index, "cost": cum[c] / M, "Policy": n})
                       for c, n in [("cost_none", "Do nothing"), ("cost_bin", "Binary (T=0.30)"), ("cost3", "3-tier policy")]])
     r1 = st.columns(2)
     with r1[0]:
-        st.markdown("**Cumulative business cost ($M)**")
+        panel("Cumulative business cost ($M)", "Lower is better")
         chart(alt.Chart(long).mark_line(strokeWidth=3).encode(x=xs, y=alt.Y("cost:Q", title="$M"),
               color=alt.Color("Policy:N", scale=CCOL, legend=leg), tooltip=["step", "Policy", alt.Tooltip("cost:Q", format=",.2f")]))
     with r1[1]:
-        st.markdown("**Cumulative loss avoided vs doing nothing ($M)**")
+        panel("Cumulative loss avoided vs doing nothing ($M)", "Higher is better")
         av = pd.DataFrame({"step": cum.index, "3-tier policy": (cum.cost_none - cum.cost3) / M,
                            "Binary (T=0.30)": (cum.cost_none - cum.cost_bin) / M}).melt("step", var_name="Policy", value_name="avoided")
-        chart(alt.Chart(av).mark_area(opacity=.45, line=True).encode(x=xs, y=alt.Y("avoided:Q", title="$M", stack=None),
+        chart(alt.Chart(av).mark_area(opacity=.4, line=True).encode(x=xs, y=alt.Y("avoided:Q", title="$M", stack=None),
               color=alt.Color("Policy:N", scale=alt.Scale(domain=["Binary (T=0.30)", "3-tier policy"], range=[AMBER, GREEN]), legend=leg),
               tooltip=["step", "Policy", alt.Tooltip("avoided:Q", format=",.2f")]))
 
-    # 3 detection rate over time, 4 fraud caught vs missed per step
     r2 = st.columns(2)
     with r2[0]:
-        st.markdown("**Fraud value detection rate (cumulative %)**")
+        panel("Fraud value detection rate (cumulative %)", "Share of fraud money stopped")
         dr = pd.DataFrame({"step": cum.index,
                            "Total (block + review)": cum.caught / cum.fraud_amt.clip(lower=1) * 100,
                            "Auto-block only": cum.caught_auto / cum.fraud_amt.clip(lower=1) * 100}).melt("step", var_name="Series", value_name="pct")
         chart(alt.Chart(dr).mark_line(strokeWidth=3).encode(x=xs, y=alt.Y("pct:Q", title="% of fraud value", scale=alt.Scale(domain=[0, 100])),
               color=alt.Color("Series:N", scale=alt.Scale(range=[GREEN, BLUE]), legend=leg), tooltip=["step", "Series", alt.Tooltip("pct:Q", format=".1f")]))
     with r2[1]:
-        st.markdown("**Fraud value per step: stopped vs lost ($M)**")
+        panel("Fraud value per step: stopped vs lost ($M)")
         pv = pd.DataFrame({"step": g.index, "Stopped": g.caught / M, "Lost": (g.fraud_amt - g.caught) / M}).melt("step", var_name="Outcome", value_name="v")
-        chart(alt.Chart(pv).mark_bar().encode(x=alt.X("step:O", title="Step"), y=alt.Y("v:Q", title="$M"),
+        chart(alt.Chart(pv).mark_bar().encode(x=alt.X("step:O", title="Step", axis=alt.Axis(labelOverlap=True)), y=alt.Y("v:Q", title="$M"),
               color=alt.Color("Outcome:N", scale=alt.Scale(domain=["Stopped", "Lost"], range=[GREEN, RED]), legend=leg),
               tooltip=["step", "Outcome", alt.Tooltip("v:Q", format=",.2f")]))
 
-    # 5 cost breakdown, 6 FPR vs guardrail
     r3 = st.columns(2)
     with r3[0]:
-        st.markdown("**Where the remaining cost comes from ($M, 3-tier)**")
-        bd = pd.DataFrame({"Component": ["Fraud approved (missed)", "Fraud slipped past review", "Review ops + friction", "False auto-blocks"],
-                           "v": [tot.c_missed / M, tot.c_slip / M, tot.c_ops / M, tot.c_fblock / M]})
-        chart(alt.Chart(bd).mark_bar(cornerRadiusEnd=4, color=AMBER).encode(y=alt.Y("Component:N", sort="-x", title=None),
-              x=alt.X("v:Q", title="$M"), tooltip=["Component", alt.Tooltip("v:Q", format=",.2f")]))
+        panel("Where the remaining cost comes from", "3-tier policy, $M")
+        comp = {"Fraud approved (missed)": tot.c_missed / M, "Fraud slipped past review": tot.c_slip / M,
+                "Review ops + friction": tot.c_ops / M, "False auto-blocks": tot.c_fblock / M}
+        bd = pd.DataFrame({"Component": list(comp), "v": [round(x, 3) for x in comp.values()]})
+        theme.donut(bd, "Component", "v", dict(zip(comp, [RED, ORANGE, BLUE, AMBER])), f"${sum(comp.values()):,.1f}M", "total cost", 230)
     with r3[1]:
-        st.markdown("**Auto-block false-positive rate by value (cumulative %)**")
+        panel("Auto-block false-positive rate by value", f"Cumulative %, guardrail {GUARD * 100:.2f}%")
         f = pd.DataFrame({"step": cum.index, "fpr": cum.fp_block_amt / cum.legit_amt.clip(lower=1) * 100})
         base = alt.Chart(f).mark_line(strokeWidth=3, color=BLUE).encode(x=xs, y=alt.Y("fpr:Q", title="% of legit value"), tooltip=["step", alt.Tooltip("fpr:Q", format=".2f")])
         rule = alt.Chart(pd.DataFrame({"y": [GUARD * 100]})).mark_rule(color=RED, strokeDash=[6, 4], strokeWidth=2).encode(y="y:Q")
-        chart(base + rule)
-        st.caption(f"Red line = {GUARD * 100:.2f}% guardrail from the EDA.")
+        chart(base + rule, 230)
 
-    # 7 review load, 8 block outcome
     r4 = st.columns(2)
     with r4[0]:
-        st.markdown("**Review load per step (cases sent to analysts)**")
+        panel("Review load per step", f"Cases sent to analysts · capacity {cap}/step")
         rl = pd.DataFrame({"step": g.index, "cases": g.n_review})
-        bars = alt.Chart(rl).mark_bar(color=BLUE).encode(x=alt.X("step:O", title="Step"), y=alt.Y("cases:Q", title="Cases"), tooltip=["step", "cases"])
+        bars = alt.Chart(rl).mark_bar(color=BLUE, cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
+            x=alt.X("step:O", title="Step", axis=alt.Axis(labelOverlap=True)), y=alt.Y("cases:Q", title="Cases"), tooltip=["step", "cases"])
         capl = alt.Chart(pd.DataFrame({"y": [cap]})).mark_rule(color=RED, strokeDash=[6, 4], strokeWidth=2).encode(y="y:Q")
-        chart(bars + capl)
-        st.caption(f"Red line = analyst capacity ({cap} cases/step). Anything above is auto-approved.")
+        chart(bars + capl, 230)
     with r4[1]:
-        st.markdown("**Auto-block outcomes (transactions)**")
+        panel("Auto-block outcomes", "Real fraud vs legitimate customers blocked")
         nb = int(tot.n_block); nf = int(tot.n_block_fraud)
         ab = pd.DataFrame({"Outcome": ["Real fraud blocked", "Legit customer blocked"], "n": [nf, nb - nf]})
-        chart(alt.Chart(ab).mark_arc(innerRadius=60).encode(theta="n:Q",
-              color=alt.Color("Outcome:N", scale=alt.Scale(domain=list(ab.Outcome), range=[GREEN, RED]), legend=leg),
-              tooltip=["Outcome", "n"]))
+        theme.donut(ab, "Outcome", "n", {"Real fraud blocked": GREEN, "Legit customer blocked": RED}, f"{block_prec * 100:.0f}%", "precision", 230)
 
     st.caption("Review-tier cost uses the analyst's real decisions from the Human review screen where they exist; "
                f"otherwise a simulated analyst with a {CA['review_fraud_catch_rate'] * 100:.0f}% fraud catch rate (expected value). "
                "Review cases above the per-step cap are treated as approved.")
 
 def page_business():
-    st.title("Business cost")
-    c = st.columns([1.2, 1.6, 3])
-    live = c[0].toggle("Live updates", value=False, help="Advance the stream clock by 1 step on every refresh")
-    options = {"10 minutes": 600, "1 minute": 60, "10 seconds (demo)": 10}
-    label = c[1].selectbox("Refresh every", list(options), label_visibility="collapsed")
-    interval = options[label]
-    c[2].caption("Each refresh moves the simulated clock forward one hour of traffic and recomputes every chart. "
-                 "Pick *10 seconds* for a quick demo.")
+    theme.page_header("Business cost", "What the fraud policy saves and what it still costs, in dollars", header_chips())
+    with st.container(border=True):
+        c = st.columns([1.2, 1.6, 3])
+        live = c[0].toggle("Live updates", value=False, help="Advance the stream clock by 1 step on every refresh")
+        options = {"10 minutes": 600, "1 minute": 60, "10 seconds (demo)": 10}
+        label = c[1].selectbox("Refresh every", list(options), label_visibility="collapsed")
+        interval = options[label]
+        c[2].caption("Each refresh moves the simulated clock forward one hour of traffic and recomputes every chart. "
+                     "Pick *10 seconds* for a quick demo.")
 
     @st.fragment(run_every=interval if live else None)
     def view():
         if live and ss.step < n_steps and time.time() - ss.last_tick >= interval * 0.9:
             ss.step += 1; ss.last_tick = time.time()
-            if ss.step >= 1: st.rerun()      # refresh sidebar clock too
+            st.rerun()                                        # refresh sidebar clock too
         now = datetime.now()
         st.caption(f"Last updated {now:%H:%M:%S}" + (f" · next refresh ≈ {now + timedelta(seconds=interval):%H:%M:%S}"
                    if live and ss.step < n_steps else " · stream finished" if ss.step >= n_steps else ""))
@@ -403,4 +535,5 @@ def page_business():
         ss.last_tick = time.time()
     view()
 
-(page_review if page.startswith("🧑") else page_business)()
+
+pg.run()

@@ -43,3 +43,29 @@ def test_dest_state_counts():
     for _ in range(3):
         c.post("/score", json={"type": "TRANSFER", "amount": 5000, "nameDest": "C1"})
     assert e._dest_counts["C1"] == 3
+
+
+def test_parity_with_real_test_sample():
+    """Real held-out Test rows: model scores must match Module 5's saved cal_prob and tiers."""
+    import pathlib, numpy as np, pandas as pd
+    d = pathlib.Path(__file__).resolve().parent.parent / "data"
+    if not (d / "test_sample.parquet").exists():
+        pytest.skip("sample parquet not present")
+    X = pd.read_parquet(d / "test_sample.parquet"); P = pd.read_parquet(d / "test_predictions_sample.parquet")
+    e = get_engine(); C = e.cfg
+    recs = []
+    for _, r in X.iterrows():
+        t = dict(type=str(r["type"]), amount=float(r.amount), step=int(r.step), hour_of_day=int(r.hour_of_day),
+                 dest_prior_tx_count=int(r.dest_prior_tx_count))
+        for c, o in C["ordinal_order"].items():
+            t[c] = o[int(r[c + "_ord"])]
+        recs.append(t)
+    out = e.score_many(recs, explain=False, update_state=False)
+    assert np.abs(np.array([o["cal_prob"] for o in out]) - P.cal_prob.to_numpy()).max() < 1e-5
+    assert [o["action"] for o in out] == P.tier.tolist()
+
+
+def test_zero_amount_is_accepted_but_negative_is_not():
+    ok = c.post("/score", json={"type": "CASH_OUT", "amount": 0, "hour_of_day": 3})
+    assert ok.status_code == 200 and 0 <= ok.json()["cal_prob"] <= 1
+    assert c.post("/score", json={"type": "CASH_OUT", "amount": -0.01}).status_code == 422

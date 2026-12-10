@@ -5,7 +5,7 @@ TxType = Literal["CASH_IN", "CASH_OUT", "DEBIT", "PAYMENT", "TRANSFER"]
 
 class Transaction(BaseModel):
     type: TxType
-    amount: float = Field(..., gt=0, description="Transaction amount")
+    amount: float = Field(..., ge=0, description="Transaction amount (PaySim contains valid 0-amount rows)")
     step: Optional[int] = Field(None, ge=0, description="Hour index; hour_of_day = step % 24 if hour not given")
     hour_of_day: Optional[int] = Field(None, ge=0, le=23)
     nameDest: Optional[str] = None

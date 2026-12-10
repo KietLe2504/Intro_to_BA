@@ -9,6 +9,8 @@ pinned: false
 ---
 # Fraud Scoring API + Analyst Review Queue (Module 6)
 
+Includes Module 7 monitoring (`monitoring/`, screen "📈 Monitoring", `python -m monitoring.run`).
+
 Champion from Module 5: `XGBoost_Tuned_under10` + Platt calibration, 3-tier policy
 (`T_review=0.010`, `T_block=0.340`) read from `artifacts/model_config.json`.
 
@@ -44,5 +46,5 @@ Omitted risk signals fall back to the lowest-risk value and are listed in `defau
 ## Known limits
 - Per-destination count state lives in RAM and resets on restart (use Redis/feature store in production).
 - Free Spaces sleep when idle; first request after sleep takes a few seconds.
-- Demo data is synthetic; real replay needs `test.parquet` + `test_predictions.parquet` from Module 5.
+- Demo can replay a small real Test sample (`data/`) or a synthetic stream; synthetic labels are simulated.
 - Scores are logged to `SCORE_LOG` (JSONL) as input for Module 7 monitoring.

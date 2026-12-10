@@ -1,0 +1,15 @@
+{
+  "psi_warn": 0.10,
+  "psi_drift": 0.25,
+  "drift_share_warn": 0.30,
+  "drift_share_act": 0.50,
+  "vdr_drop_warn_pts": 5,
+  "vdr_drop_act_pts": 10,
+  "fpr_guardrail": 0.0151,
+  "calibration_ratio_low": 0.5,
+  "calibration_ratio_high": 2.0,
+  "review_cap_per_step": 50,
+  "consecutive_windows": 2,
+  "min_fraud_for_metrics": 3,
+  "min_rows_per_window": 150
+}
