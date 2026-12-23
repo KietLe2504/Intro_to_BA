@@ -136,7 +136,7 @@ def make_s2_contract() -> None:
          "× is_dest_merchant\n100% identical to type_PAYMENT\n(0 mismatches in 6.36M rows)"),
         (0.05, 0.20, 9.9, 2.00, "#F8FAFC", "#94A3B8", INK,
          "ADDED · Fix 2 Metadata (NOT Model Inputs) + Full Train Export",
-         "+ step (Mod 7 rolling windows) · + amount (Mod 5 $ cost) · + type (slice audit)\n"
+         "+ step (Mod 7 rolling windows) · + amount (Mod 5 CU cost) · + type (slice audit)\n"
          "+ train_full.parquet (6.06M) + train_undersampled.parquet (61.8k) · 100% parity w/ origin/FE"),
     ]
 
@@ -221,7 +221,7 @@ def make_s4_benchmark(bench: pd.DataFrame, summary: dict) -> None:
     ax2.invert_yaxis()
     ax2.set_xlim(0, 0.96)
     ax2.set_xlabel("PR-AUC")
-    ax2.set_title("B. No-Synthetic Ablation (95.8% Signal Is Real)", loc="left", pad=8)
+    ax2.set_title("B. Removing generated features (Test AP −0.0304)", loc="left", pad=8)
     ax2.grid(axis="x", alpha=0.25, linestyle="--")
     ax2.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor="white", edgecolor=RULE)
 
@@ -289,10 +289,10 @@ def make_s6_cost_tiers(summary: dict) -> None:
     b5 = summary["binary_best_valid"]["0.05"]["guarded"]
     t3_va_m = summary["tier3_valid"]["total_business_cost"] / 1e6
     ax1.scatter([b5["threshold"]], [b5["total_business_cost"] / 1e6], s=70, color=INK, zorder=6, edgecolor="white", lw=1.2)
-    ax1.axhline(t3_va_m, color=PURPLE, linestyle="--", lw=1.8, label=f"3-Tier Valid Cost (\\${t3_va_m:.1f}M, −94.9%)")
+    ax1.axhline(t3_va_m, color=PURPLE, linestyle="--", lw=1.8, label=f"3-Tier Valid Cost ({t3_va_m:.1f}M CU, −94.9%)")
 
     ax1.annotate(
-        f"Binary T* = {b5['threshold']:.2f}\nCost = \\${b5['total_business_cost']/1e6:.1f}M",
+        f"Binary T* = {b5['threshold']:.2f}\nCost = {b5['total_business_cost']/1e6:.1f}M CU",
         xy=(b5["threshold"], b5["total_business_cost"] / 1e6), xytext=(0.47, 540),
         fontsize=8.3, fontweight="bold", color=INK,
         bbox=dict(boxstyle="round,pad=0.28", facecolor="white", edgecolor=RULE),
@@ -302,7 +302,7 @@ def make_s6_cost_tiers(summary: dict) -> None:
     ax1.set_xlim(0.0, 0.95)
     ax1.set_ylim(0, 1400)
     ax1.set_xlabel("Calibrated Threshold (p)")
-    ax1.set_ylabel("Validation Business Cost (\\$M)")
+    ax1.set_ylabel("Validation loss (million CU)")
     ax1.set_title("A. Binary Cost Sensitivity (α ∈ {2%, 5%, 10%}) vs 3-Tier", loc="left", pad=8)
     ax1.grid(alpha=0.25, linestyle="--")
     ax1.legend(loc="upper left", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
@@ -321,12 +321,12 @@ def make_s6_cost_tiers(summary: dict) -> None:
 
     va_v, va_f = shares(t3_va)
     te_v, te_f = shares(t3_te)
-    rows_lbl = ["Valid · All Txs\n(208.9k)", "Valid · Fraud \\$\n(\\$1.67B)", "Test · All Txs\n(89.7k)", "Test · Fraud \\$\n(\\$2.26B)"]
+    rows_lbl = ["Valid · All Txs\n(208.9k)", "Valid · Fraud\n(1.67B CU)", "Test · All Txs\n(89.7k)", "Test · Fraud\n(2.26B CU)"]
     data_rows = np.array([va_v, va_f, te_v, te_f])
     y2 = np.arange(4)
 
     t_cols = [GREEN, "#D97706", RED]
-    t_names = ["APPROVE (< 0.010)", "MANUAL REVIEW (0.010–0.340)", "AUTO-BLOCK (≥ 0.340)"]
+    t_names = ["APPROVE (< 0.01001)", "REVIEW (0.01001–0.340)", "AUTO-BLOCK (≥ 0.340)"]
     lefts = np.zeros(4)
     for k in range(3):
         vals = data_rows[:, k]
@@ -423,11 +423,8 @@ def make_s11_test_results(summary: dict) -> None:
     eda_t = summary["eda_baselines_test"]
     amt_k = [k for k in eda_t if k.startswith("Amount-Only")][0]
     labels = [
-        "Do Nothing\n(Approve All)",
-        "EDA Rule\n(TRANSFER > 200k)",
-        "EDA Amount-Only\n(Valid 1.51% rule)",
-        "Champion Binary\n(Frozen T*=0.30)",
-        "Champion 3-Tier\n(Frozen 0.01/0.34)",
+        "Approve all", "Transfer rule", "Amount rule", "Binary (0.30)",
+        "Three tiers\n(0.01001/0.34)",
     ]
     costs = [
         eda_t["Do Nothing (Approve All)"]["total_business_cost"] / 1e6,
@@ -441,14 +438,14 @@ def make_s11_test_results(summary: dict) -> None:
     bars = ax1.barh(y, costs, height=0.54, color=cols, alpha=0.92, edgecolor="none")
     for idx, (bar, v) in enumerate(zip(bars, costs)):
         extra = "  (−96.6%!)" if idx == 4 else ("  (−90.8%)" if idx == 3 else "")
-        ax1.text(v + 35, bar.get_y() + bar.get_height() / 2, f"\\${v:,.0f}M{extra}",
+        ax1.text(v + 35, bar.get_y() + bar.get_height() / 2, f"{v:,.1f}{extra}",
                  va="center", fontsize=8.8, fontweight="bold", color=GREEN if idx == 4 else INK)
 
     ax1.set_yticks(y)
     ax1.set_yticklabels(labels, fontsize=8.8, fontweight="bold", color=INK)
     ax1.invert_yaxis()
     ax1.set_xlim(0, 2780)
-    ax1.set_xlabel("Held-Out Test Total Business Cost (\\$M, Lower Is Better)")
+    ax1.set_xlabel("Test loss (million CU)")
     ax1.set_title("A. Held-Out Test Total Cost vs. EDA [Q4] Baselines", loc="left", pad=8)
     ax1.grid(axis="x", alpha=0.25, linestyle="--")
 
@@ -465,15 +462,15 @@ def make_s11_test_results(summary: dict) -> None:
     ax2.set_xticks([0, 1])
     ax2.set_xticklabels(["Actual LEGITIMATE\n(88,360 rows)", "Actual FRAUD\n(1,328 rows)"], fontsize=9.0, fontweight="bold", color=INK)
     ax2.set_yticks([0, 1, 2])
-    ax2.set_yticklabels(["APPROVE\n(p < 0.010)", "MANUAL REVIEW\n(0.010–0.340)", "AUTO-BLOCK\n(p ≥ 0.340)"], fontsize=8.8, fontweight="bold", color=INK)
+    ax2.set_yticklabels(["APPROVE\n(p < 0.01001)", "REVIEW\n(0.01001 ≤ p < 0.34)", "AUTO-BLOCK\n(p ≥ 0.340)"], fontsize=8.8, fontweight="bold", color=INK)
     ax2.set_title("B. Frozen 3-Tier Action Matrix (Held-Out Test)", loc="left", pad=8)
     ax2.spines["top"].set_visible(True)
     ax2.spines["right"].set_visible(True)
 
     notes = [
-        ["True Negatives\n(Frictionless)", "Missed Fraud (FN)\nOnly \\$35.2M (1.6% \\$)"],
-        ["Light Review\n(26.0 total/step)", "Analyst Catches\n\\$171.0M (7.6% \\$)"],
-        ["False Auto-Blocks\n(FPR_val = 2.52%*)", "Stopped Immediately\n\\$2,056M (90.9% \\$)"],
+        ["Legitimate approvals", "Missed fraud\n35.2M CU"],
+        ["Legitimate referrals", "Referred fraud\n171.0M CU before review"],
+        ["False blocks\n(2.52% by value*)", "Stopped immediately\n2,056M CU"],
     ]
     for i in range(3):
         for j in range(2):

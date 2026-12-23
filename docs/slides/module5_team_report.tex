@@ -113,7 +113,7 @@
         \item \textbf{\color{bad}Fix 1 — Remove Destination Balance Leak:}\\
         Dropped \code{errorBalanceDest} \& \code{dest\_balance\_both\_zero}. Both require post-settlement \code{newbalanceDest} (unavailable at Mod 6 API scoring; diagnostic-only in EDA \code{[Q1.4]/[Q3.2]}) and inflated Valid PR-AUC by \textbf{+0.225}.
         \item \textbf{\color{accent}Fix 2 — Keep Metadata \& Export Full Train:}\\
-        Preserved \code{step} (Mod 7 rolling drift) and raw \code{amount} (Mod 5 \$ cost) as non-feature metadata; exported \code{train\_full} (6.06M) alongside 10:1 \code{under10} (61.8k).
+        Preserved \code{step} (Mod 7 rolling drift) and raw \code{amount} (Mod 5 cost) as non-feature metadata; exported \code{train\_full} (6.06M) alongside 10:1 \code{under10} (61.8k).
         \item \textbf{\color{warn}Fix 3 — Remove Exact Duplicate Column:}\\
         Dropped \code{is\_dest\_merchant} — verified \textbf{0 mismatches} with \code{type\_PAYMENT} across all 6.36M rows ($r{=}1.0$, causes collinearity in Logistic Regression).
       \end{itemize}}
@@ -189,7 +189,7 @@
             \item \textbf{Random Forest:} Tuned on \code{under\_10to1} (15 trials).
             \item \textbf{Logistic Regression:} Tuned on \code{train\_full} ($C$ grid).
           \end{itemize}
-        \item \textbf{Zero-Leakage Lock:} Valid/Test never resampled; Champion \& thresholds frozen on Valid before scoring Test once.
+        \item \textbf{Temporal split:} Valid/Test never resampled; Champion \& thresholds frozen on Valid before scoring Test once.
       \end{itemize}}
     \end{column}
   \end{columns}
@@ -207,10 +207,10 @@
     \textbf{Metric} & \textbf{Simple Question It Answers} & \textbf{Why We Need It} \\
     \midrule
     \textbf{\color{accent}PR-AUC (AP)}\newline{\fontsize{6.8}{8.2}\selectfont\color{muted}(Main Score)} & Do real frauds float to the very top of the alert list? & Only 0.6\% of Valid is fraud — saying ``Legit'' every time gives \textbf{99.4\% accuracy}! PR-AUC catches that trick and rewards catching frauds with few false alarms. \\
-    \textbf{ROC-AUC} & How well does the model separate fraud from legit overall? & Stays fair even when the fraud rate jumps 2.4$\times$ from Valid to Test — confirms the model didn't overfit. \\
+    \textbf{ROC-AUC} & How well does the model separate fraud from legit overall? & Compare ranking across time windows alongside AP, which depends on fraud prevalence. \\
     \textbf{Brier \& ECE} & When the model says ``30\% fraud,'' is it really 30\%? & Checks if probabilities are \textbf{honest} (like a weather forecast) — needed for dollar cost math and the Mod 6 analyst UI. \\
     \textbf{Precision / Recall / F1 / P@K} & How accurate are our alerts, and how many frauds did we catch? & Shows real alert quality at our cutoff and in the top-100 / top-1000 riskiest orders. \\
-    \textbf{VDR @ 1.51\% FPR \& Total \$ Cost} & How many fraud dollars did we save vs. customer friction? & Measures real business impact in dollars and compares directly against our team's EDA \code{[Q4]} rules. \\
+    \textbf{VDR \& cost (CU)} & How much fraud value is stopped at what cost? & Compare loss in PaySim currency units (CU), including friction from blocking legitimate orders. \\
     \bottomrule
   \end{tabular}}\par
   \vspace{6pt}
@@ -234,11 +234,11 @@
     \end{column}
     \begin{column}{0.32\textwidth}
       {\fontsize{7.5}{9.9}\selectfont\textbf{\color{bad}2. Imbalance Verdict}\\[1.5pt]
-      \textbf{SMOTENC hurt all 4 models} (Brier 2.5–4$\times$ worse). Full LGBM \code{spw=1078} collapsed (0.034), rescued to 0.603 via \code{max\_delta\_step}.}
+      The six-weight sweep gave XGB \textbf{0.6135} at $w=100$ vs. 0.6132 with 10:1 sampling. SMOTENC reduced AP for all four families vs. 10:1.}
     \end{column}
     \begin{column}{0.34\textwidth}
       {\fontsize{7.5}{9.9}\selectfont\textbf{\color{good}3. Why Compare \code{BASE-9} vs \code{C-15}?}\\[1.5pt]
-      Synthetic cols were generated using \code{isFraud}, so we must verify real signal: \code{BASE-9} (0 synth) gets \textbf{0.691} vs \textbf{0.722} on Test (\textbf{95.8\% real}!).}
+      Removing the six label-derived features lowered test AP from \textbf{0.7215} to \textbf{0.6911}. The difference is a score change, not feature attribution.}
     \end{column}
   \end{columns}
 \end{frame}
@@ -252,13 +252,13 @@
     \begin{column}{0.48\textwidth}
       \card{bad}{6.3cm}{Problem — Why Raw \code{under10} Scores Mislead}{%
         10:1 training tells XGBoost fraud is \textbf{9.09\%}, vs real Valid \textbf{0.605\%} (15$\times$ rarer) $\Rightarrow$ raw scores average \textbf{3.67\%} (\textbf{6$\times$ too high}).\\[2pt]
-        \textbf{Example:} On a borderline \$420k transfer, raw XGBoost screams \textbf{64.0\% fraud} when true risk is \textbf{14.2\%} — misleading Mod 6 analysts \& dollar-cost math.
+        \textbf{Example:} For a 420,000 CU transfer, Platt maps a raw score of \textbf{64.0\%} to an estimated risk of \textbf{14.2\%}. The true individual probability is unknown.
       }\par
       \vspace{5pt}
       \card{good}{6.3cm}{How Platt Sigmoid Fits ($a, b$) Without Changing PR-AUC}{%
         Fit a \textbf{1-feature Logistic Regression} via \textbf{5-fold OOF CV} on Valid ($X{=}\operatorname{logit}(p_{\text{raw}})$, $y{=}\text{isFraud}$):\\[2.5pt]
         \centering$p_{\text{cal}} = \sigma\!\big(\mathbf{+1.33}\cdot\operatorname{logit}(p_{\text{raw}}) \mathbf{- 2.56}\big)$\\[2.5pt]
-        \raggedright Because $a{=}+1.33 > 0$, the curve only goes \textbf{uphill} $\Rightarrow$ every tx keeps its exact rank $\Rightarrow$ \textbf{zero PR-AUC loss}.
+        \raggedright The final refit preserves ranking. Pooled OOF predictions use five different fits: AP 0.63424 vs. 0.63422 raw.
       }
     \end{column}
     \begin{column}{0.48\textwidth}
@@ -271,7 +271,7 @@
         \item \textbf{\color{bad}1. Raw (No Fix):} Untouched \code{under10} output — baseline showing 6$\times$ inflation.
         \item \textbf{\color{warn}2. Prior-Odds Bayes:} Closed-form math shift adding 1 constant $\Delta = \ln\frac{\text{valid odds}}{\text{train odds}}$ to log-odds (zero fitting; adjusts prior only, not slope).
         \item \textbf{\color{good}3. Platt Sigmoid (Selected):} 2-param smooth S-curve learning both shift ($b$) and slope ($a$) via 5-fold OOF CV — portable (2 floats in \code{model\_config.json}).
-        \item \textbf{\color{accent}4. Isotonic Regression:} Non-parametric staircase lookup matching each score bin's exact fraud rate (lowest ECE, but bumpy steps).
+        \item \textbf{\color{accent}4. Isotonic Regression:} A non-decreasing step function. Lowest ECE, but lower pooled AP (0.62269).
       \end{itemize}}
     \end{column}
   \end{columns}
@@ -325,31 +325,31 @@
   \vspace{2pt}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.51\textwidth}
-      {\fontsize{8.6}{10.5}\selectfont\bfseries\color{ink}Why a Dollar Cost Model (Not F1 or 0.50)?}\par
+      {\fontsize{8.6}{10.5}\selectfont\bfseries\color{ink}Why use cost instead of F1 or 0.50?}\par
       \vspace{3pt}
       {\fontsize{7.5}{10.0}\selectfont
-      Standard F1 treats missing a \textbf{\$500k fraud} the same as wrongly blocking a \textbf{\$20 legit order}. Real payment losses are highly asymmetric:\par
+      F1 counts errors without considering transaction size. Our simulation uses these cost assumptions:\par
       \vspace{4pt}
       \begin{itemize}\setlength{\itemsep}{4pt}
         \item \textbf{\color{bad}Approve $\rightarrow$ Missed Fraud (FN) = $100\% \times A_i$:}\\
         Stolen funds/goods are a full chargeback loss.
         \item \textbf{\color{accent}Auto-Block $\rightarrow$ False Decline (FP) = $\alpha \times A_i$ ($\alpha{=}5\%$):}\\
         Nothing is stolen; platform loses $\sim$2–5\% fee/margin plus customer churn friction (20$\times$ cheaper than FN). Sensitivity swept across \textbf{$\alpha \in \{2\%, 5\%, 10\%\}$}.
-        \item \textbf{\color{warn}Manual Review = $\$500 + 0.5\%A_i$ (+10\% residual slip):}\\
-        Fixed analyst handling cost + light verification friction; assumes \textbf{90\%} analyst catch rate so ultra-high-risk frauds still route to Auto-Block.
+        \item \textbf{\color{warn}Manual review: 500 CU per case}\\
+        Add 0.5\% of legitimate value for delay and 10\% of fraud value for missed detections.
       \end{itemize}}
     \end{column}
     \begin{column}{0.46\textwidth}
       {\fontsize{8.6}{10.5}\selectfont\bfseries\color{ink}Two Operational Guardrails \& Sources}\par
       \vspace{4pt}
       \card{warn}{5.95cm}{1. Auto-Block $\text{FPR}_{\text{by value}} \le 1.51\%$}{%
-        \textbf{Source:} Directly inherited from our team's \textbf{EDA \code{[Q4]} \& Module 1} (\textbf{NHIMG 2026} industry benchmark for acceptable false-decline dollar value).\\[2.5pt]
+        \textbf{Source:} Project assumption from Section 1, informed by Datos Insights' estimate of false declines as a share of sales.\\[2.5pt]
         \textbf{Why:} Evaluates Module 5 under the exact same customer-friction ceiling as our EDA rule baselines.
       }\par
       \vspace{6pt}
-      \card{accent}{5.95cm}{2. Manual Reviews $\le 50$ alerts / step}{%
-        \textbf{Source:} Operational capacity sizing (1 step = 1 hr; Module 1 requires respecting \textit{review capacity}). At 6–10 min/case, a 5–8 analyst team handles $\sim$50 reviews/hr.\\[2.5pt]
-        \textbf{Why:} Prevents dumping thousands of orders/hr into human review (configurable in \code{model\_config.json}).
+      \card{accent}{5.95cm}{2. Mean reviews $\le 50$ per hour}{%
+        \textbf{Scope:} Limits average validation workload, not the peak. On test, 20 of 119 hours exceeded 50 reviews and the peak was 575.\\[2.5pt]
+        \textbf{Implication:} Plan for a backlog or an overflow policy.
       }
     \end{column}
   \end{columns}
@@ -366,19 +366,19 @@
     \tikzstyle{stepbox}=[draw=rulecol, fill=surface, rounded corners=2.5pt, minimum height=0.98cm, text width=3.02cm, align=left, inner sep=4.5pt]
     \node[stepbox] (s1) {%
       {\fontsize{7.0}{8.5}\selectfont\bfseries\color{accent}1. Candidate Grid}\\[-1pt]
-      {\fontsize{6.6}{8.0}\selectfont$\sim$90 cutoffs (0.005–0.95) $\Rightarrow \sim$3,000 $(T_{\text{rev}} < T_{\text{blk}})$ pairs}
+      {\fontsize{6.6}{8.0}\selectfont Grid and quantile cutoffs, with $T_{\text{blk}}-T_{\text{rev}}\geq 0.03$}
     };
     \node[stepbox, right=8pt of s1] (s2) {%
       {\fontsize{7.0}{8.5}\selectfont\bfseries\color{ink}2. Simulate Dollar Cost}\\[-1pt]
-      {\fontsize{6.6}{8.0}\selectfont Compute exact 3-tier total \$ loss for every pair on Valid}
+      {\fontsize{6.6}{8.0}\selectfont Compute expected loss in CU for each validation pair}
     };
     \node[stepbox, draw=bad!45, fill=bad!5, right=8pt of s2] (s3) {%
       {\fontsize{7.0}{8.5}\selectfont\bfseries\color{bad}3. Enforce Guardrails}\\[-1pt]
-      {\fontsize{6.6}{8.0}\selectfont Reject pairs with AutoBlk FPR $> 1.51\%$ or Rev $> 50$/hr}
+      {\fontsize{6.6}{8.0}\selectfont Reject pairs with AutoBlk FPR $> 1.51\%$ or mean load $> 50$/hr}
     };
     \node[stepbox, draw=good!50, fill=good!6, right=8pt of s3] (s4) {%
       {\fontsize{7.0}{8.5}\selectfont\bfseries\color{good}4. Freeze Minimum}\\[-1pt]
-      {\fontsize{6.6}{8.0}\selectfont\textbf{$T_{\text{rev}}{=}0.010, T_{\text{blk}}{=}0.340$}\\Valid \$84.6M (\textbf{$-$94.9\%})}
+      {\fontsize{6.6}{8.0}\selectfont\textbf{$T_{\text{rev}}{=}0.01001, T_{\text{blk}}{=}0.340$}\\Valid 84.6M CU (\textbf{$-$94.9\%})}
     };
     \draw[-{Stealth[scale=0.7]}, color=muted, thick] (s1.east) -- (s2.west);
     \draw[-{Stealth[scale=0.7]}, color=muted, thick] (s2.east) -- (s3.west);
@@ -391,7 +391,7 @@
   \vspace{3pt}
   \raggedright
   {\fontsize{7.5}{9.6}\selectfont\color{muted}
-  \textbf{Takeaway:} Optimal binary cutoff $T^*=0.30$ is invariant across $\alpha \in \{2\%, 5\%, 10\%\}$ (\$240.6M Valid cost), while adding the Manual Review tier slashes total cost another \textbf{3$\times$} to \textbf{\$84.6M} (49.5 rev/step, 1.21\% Auto-Block FPR).}
+  \textbf{Takeaway:} At $\alpha=5\%$, adding review reduced estimated validation loss from 240.6M CU at $T^*=0.30$ to \textbf{84.6M CU} (49.53 reviews/hour on average, 1.21\% of legitimate value blocked).}
 \end{frame}
 
 % ===========================================================================
@@ -400,8 +400,8 @@
 \begin{frame}[t]{Held-Out Test Results (Single Frozen Evaluation)}
   \vspace{2pt}
   \noindent\kpi{Test PR-AUC (C-15 / BASE-9)}{0.7215 / 0.6911}{accent}\hfill%
-  \kpi{Effective Fraud \$ Caught}{97.69\%}{good}\hfill%
-  \kpi{Cost Cut vs Do Nothing}{$-$96.6\% (\$2.19B)}{good}\hfill%
+  \kpi{Effective VDR}{97.69\%}{good}\hfill%
+  \kpi{Cost Cut vs Do Nothing}{$-$96.6\% (2.19B CU)}{good}\hfill%
   \kpi{Orders Auto-Approved}{95.5\%}{ink}\par
   \vspace{5pt}
   \centering
@@ -411,11 +411,11 @@
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.48\textwidth}
       {\fontsize{7.6}{9.8}\selectfont
-      \textbf{Out-of-Time Generalization (\code{step $\ge 625$}, 89.7k rows):} ROC-AUC held flat (0.9778 $\to$ 0.9776); PR-AUC rose to \textbf{0.7215} as prevalence shifted 2.4$\times$. Auto-Block achieves \textbf{79.7\% precision} stopping \$2.06B (90.9\% of fraud \$).}
+      \textbf{Test (89,688 orders):} Block only: 79.69\% precision, 54.07\% recall, F1 0.6442. Review or block: 28.25\% precision, 85.02\% recall, F1 0.4241.}
     \end{column}
     \begin{column}{0.49\textwidth}
       {\fontsize{7.6}{9.8}\selectfont
-      \textbf{\color{warn}*Honest Drift Finding $\rightarrow$ Module 7 Trigger:} Auto-Block $\text{FPR}_{\text{val}}$ drifted \textbf{1.21\% $\to$ 2.52\%} on Test (tail-of-month volume drop; EDA rule drifted 1.49\% $\to$ 3.67\%) $\Rightarrow$ triggers rolling FPR recalibration in Mod 7.}
+      \textbf{\color{warn}*Monitoring:} False blocks rose from 1.21\% to 2.52\% of legitimate value, above 1.51\%. Check recent labelled windows before changing the block threshold.}
     \end{column}
   \end{columns}
 \end{frame}
@@ -426,20 +426,20 @@
 \begin{frame}[t]{Explainability (SHAP) \& Module 6–7 Handoff}
   \vspace{2pt}
   \centering
-  \includegraphics[width=\linewidth,height=4.75cm,keepaspectratio]{figs/s12_shap_explainability.png}\par
+  \includegraphics[width=\linewidth,height=4.50cm,keepaspectratio]{figs/s12_shap_explainability.png}\par
   \vspace{6pt}
   \raggedright
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.48\textwidth}
       {\fontsize{7.9}{10.5}\selectfont
-      \textbf{\color{accent}Real-Signal Explainability:}\\
-      \textbf{Top 8 drivers are 100\% real PaySim features:} \code{PAYMENT}/\code{CASH\_IN} push strongly legit; first-time recipients (\code{dest\_prior\_tx\_count=0}), late-night hours (0–6 AM), and large \code{TRANSFER}/\code{CASH\_OUT} amounts drive fraud. Synthetic \code{n\_risk\_flags} ranks \#9.}
+      \textbf{\color{accent}SHAP sample:}\\
+      All 1,328 test frauds and 4,000 sampled legitimate orders. The top eight features are PaySim-derived; \code{n\_risk\_flags} ranks ninth. This is a fraud-enriched sample.}
     \end{column}
     \begin{column}{0.49\textwidth}
       {\fontsize{7.9}{10.5}\selectfont
       \textbf{\color{good}Artifacts Ready for Modules 6 \& 7:}\\
-      $\cdot$ \code{artifacts/model/}: \textbf{98\,KB} \code{champion\_model.joblib} + portable 2-float Platt params + thresholds in \code{model\_config.json} (live 3-tier parity \code{diff = 2.9e-8}).\\
-      $\cdot$ \code{artifacts/module5/}: scored \code{valid/test\_predictions.parquet} for Mod 7.}
+      $\cdot$ \code{artifacts/model/}: \textbf{98\,KB} \code{champion\_model.joblib} + portable 2-float Platt params + thresholds in \code{model\_config.json} (89,688 test rows, zero tier mismatches).\\
+      $\cdot$ Scored splits for monitoring; see \code{docs/MODULE\_5\_MODEL\_REPORT.md}.}
     \end{column}
   \end{columns}
 \end{frame}
