@@ -1,86 +1,96 @@
-# Module 5 — Model Development & Business Cost Optimization Report
+# Module 5 — Fraud modelling and cost evaluation
 
-**Branch:** `feat/fe-fixes-for-modelling` | **Data:** `data_ready/` (15 leak-free features + 9-feature `BASE` ablation)  
-**Zero-Leakage Discipline:** All 23 benchmark runs, Optuna tuning, 5-fold OOF calibration, and threshold selection used **Validation (`step 505–624`) only**. Held-out **Test (`step ≥ 625`)** was scored **once** with frozen model, calibrator, and thresholds.
+**Decision.** Select XGBoost by validation average precision (AP), calibrate with Platt scaling, and use two thresholds. Approve below `0.01001`, review from `0.01001` to below `0.34`, and block at or above `0.34`. The binary comparator blocks at `0.30`. The frozen three-tier policy exceeded the false-block limit on test. Do not treat it as meeting that limit on future traffic.
 
----
+## Check the saved results without retraining
 
-## Executive Summary
+From the repository root, use Python 3.13 and [uv](https://docs.astral.sh/uv/). No cloud credentials or raw transaction download are needed for replay. Only load trusted joblib files.
 
-| Deliverable / Metric | Validation (`208,896` rows, `0.605%` fraud) | Held-Out Test (`89,688` rows, `1.481%` fraud) |
-|---|---:|---:|
-| **Champion Model** (`0.10 MB` `.joblib`) | `XGBoost_Tuned_under10` + Platt Sigmoid | Frozen from Valid |
-| **PR-AUC (`C-15` / In-Scope `TRANSFER+CASH_OUT`)** | **`0.6342`** (`0.635`) | **`0.7215`** (`0.7222`) |
-| **No-Synthetic Ablation (`BASE-9`, 0 synthetic)** | `0.5888` *(+`0.0455` synth lift)* | **`0.6911`** *(+`0.0304` synth lift; `95.8%` real signal)* |
-| **ROC-AUC** | `0.9778` | `0.9776` |
-| **Calibration (5-Fold OOF Platt Sigmoid)** | Brier `0.00972 → 0.00345` (`-64.5%`), ECE `0.00147` | Smooth calibrated risk score for Mod 6 UI |
-| **Binary Policy (`T* = 0.300`, `α=5%`, `≤1.51%` FPR)** | VDR `87.04%` \| FPR `1.504%` \| F1 `0.572` \| Cost `$240.6M` | VDR `91.66%` \| Prec `75.2%` \| F1 `0.653` \| Cost `$208.1M` |
-| **3-Tier Policy (`T_rev = 0.010`, `T_blk = 0.340`)** | **Eff. VDR `96.96%`** \| AutoBlk FPR `1.213%` \| **`$84.6M`** (`-94.9%`) | **Eff. VDR `97.69%`** \| `26.0` rev/step \| **`$77.3M`** (**`-96.6%`**) |
+```bash
+uv venv --python 3.13
+uv pip install -r module5/requirements.txt
+uv run --no-project --python .venv/bin/python python module5/verify_bundle.py
+```
 
----
+Alternatively, without creating a project environment, run `uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python module5/verify_bundle.py`. On Windows the venv interpreter is `.venv\Scripts\python.exe`.
 
-## 1. Benchmark Matrix (4 Models × Imbalance Strategies) & Ablation
+Open `module/Module_5_Model_Development.ipynb` (at repository root on the modelling branch) using the venv kernel. Run all cells from either the notebook directory or the repository root. The notebook reads the saved runs; the scripts below perform training. For a headless replay, from the root:
 
-![Module 5 Benchmark & No-Synthetic Ablation](figs/m5_01_benchmark_and_ablation.png)
+```bash
+uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python - <<'PY'
+from pathlib import Path
+import nbformat
+from nbclient import NotebookClient
+path = next(Path('.').rglob('Module_5_Model_Development.ipynb'))
+nb = nbformat.read(path, as_version=4)
+NotebookClient(nb, kernel_name='python3', timeout=180).execute(cwd=str(path.resolve().parent))
+print('All notebook cells passed')
+PY
+```
 
-| Tuned Model Family | Best Regime | Valid PR-AUC | Valid ROC-AUC | Test PR-AUC | Test ROC-AUC | Test P@100 | Test P@1000 |
-|---|---|---:|---:|---:|---:|---:|---:|
-| **XGBoost (Champion)** | `under_10to1` (Optuna) | **`0.6342`** | `0.9778` | `0.7215` | `0.9776` | `100.0%` | `75.7%` |
-| LightGBM (Runner-up) | `under_10to1` (Optuna) | `0.6285` | `0.9793` | `0.7276` | `0.9779` | `100.0%` | `77.3%` |
-| XGBoost (Full Challenger) | `train_full` (`6.06M`) | `0.6118` | `0.9808` | `0.7316` | `0.9797` | `100.0%` | `77.5%` |
-| LightGBM (Full Stabilized) | `train_full` + `max_delta_step` | `0.6033` | `0.9813` | `0.7344` | `0.9800` | `100.0%` | `77.8%` |
-| Random Forest | `under_10to1` (Optuna) | `0.6016` | `0.9768` | `0.7071` | `0.9750` | `100.0%` | `76.2%` |
-| Logistic Regression | `train_full` (`C=0.1`) | `0.3616` | `0.9486` | `0.4337` | `0.9416` | `89.0%` | `53.4%` |
+`verify_bundle.py` uses `data_ready/test.parquet` with `artifacts/module5/test_predictions.parquet`, or the matching `deploy/data/test_sample.parquet` and `test_predictions_sample.parquet` on `main`. Despite those names, this revision contains **all 89,688 test transactions**. A partial sample is not sufficient. Replay checks row alignment, raw and calibrated scores, every tier, AP, ROC-AUC, cost, effective VDR and false blocks by value. The saved model reproduced every test action (maximum calibrated difference below `3e-8`).
 
-- **Key takeaways:** (1) Tree ensembles beat linear LR by **`+0.27` PR-AUC** (nonlinear `type × amount × hour × velocity` interactions); (2) **SMOTENC hurt all 4 models** and degraded Brier `2.5×–4×`; (3) **`train_full` challengers** (`XGBoost`/`LightGBM` with `max_delta_step`) generalized slightly stronger on Test (`0.732–0.734`) — worth tracking as challengers in **Module 7**, while strictly honoring Validation-based selection here.
+## Reproduce training and figures
 
----
+Use a separate working copy: training writes new results into `artifacts/`. The full sweep alone runs **24 fits** on 6,064,036 rows. For POSIX shells, after creating the venv above:
 
-## 2. Precision-Recall Curves & 5-Fold OOF Probability Calibration
+```bash
+source .venv/bin/activate
+# Use the team's 23-column synthetic PaySim CSV or CSV.gz, not the old FE_OUTPUT.zip.
+prep=module5/prepare_modelling_data.py
+[ -f "$prep" ] || prep=prepare_modelling_data.py
+python "$prep" --input /path/to/data_synthetic.csv.gz --output data_ready
+python module5/01_benchmark_matrix.py
+OPENBLAS_NUM_THREADS=4 python module5/01_benchmark_matrix.py --weight-sweep
+python module5/02_tune_calibrate_cost_test.py
+python module5/verify_bundle.py
+python module5/03_generate_charts.py
+python module5/report_figures.py --out docs/figs
+```
 
-![PR Curves & Calibration Reliability](figs/m5_02_pr_roc_and_calibration.png)
+- **Inputs:** `data_ready/metadata.json` defines the 15 predictors and nine-column PaySim subset. The preparation step regenerates the large training split; the raw team file is external. The last two plotting commands do not fit classifiers. `03_generate_charts.py` uses `shap_sample.npz` from stage 2. `report_figures.py` can also run directly on a clean checkout with saved results to recreate the weight and cost figures for Section 6.
+- **Selection:** steps 1–504 train, 505–624 select models, calibrators and thresholds, and 625–743 evaluate frozen decisions. Validation and test keep their original class mix. AP is `average_precision_score`, not trapezoidal integration. A higher test AP did not replace the validation winner.
+- **Benchmark:** `artifacts/module5/benchmark_results.csv` holds the original 23 comparisons. `weight_sweep.csv` holds six positive weights per family (50, 100, 200, 400, 800, 1000). The sweep uses seed 42, the same 15 features and fixed within-family settings, including LightGBM `max_delta_step=1` and a 15% bootstrap sample per RF tree. Logistic regression scaling is fitted on training data only. Fit times depend on hardware. These supplementary runs use no test data and do not select a new deployment model.
+- **Calibration:** raw, prior-odds, Platt and isotonic validation AP were 0.63422, 0.63422, 0.63424 and 0.62269. Isotonic had the lowest Brier score (0.003306); Platt reduced it from 0.009724 to 0.003452 and gives a smooth, portable mapping. A single increasing fit preserves rank; pooled predictions from five separate fits may reorder cases. Threshold selection uses out-of-fold validation scores. The final coefficients are fitted on all validation rows.
+- **Handoff:** `artifacts/model/model_config.json` holds the ordered features, transformations, calibration parameters, prices and cutoffs. Supply `hour_of_day = (step - 1) % 24` and the count of transactions to the destination in **strictly earlier steps**. Prediction tables include `step`, `amount`, `type`, `isFraud`, raw score, calibrated score and action. `module5_summary.json` records the comparisons and cost assumptions for each policy.
 
-- **Selected Calibrator:** **Platt Sigmoid** (`sigmoid(coef * logit(p_raw) + intercept)`, stored as 2 portable scalars in `artifacts/model/model_config.json`) — reduces Valid OOF Brier by `64.5%` (`0.00972 → 0.00345`), ECE by `21×` (`0.0307 → 0.00147`), and aligns mean predicted rate (`0.604%`) to true Valid fraud rate (`0.605%`) without altering PR-AUC.
+## Results
 
----
+| Frozen model | Validation AP | Test AP | Test ROC-AUC |
+|---|---:|---:|---:|
+| XGBoost, 10:1 (selected) | 0.6342 | 0.7215 | 0.9776 |
+| XGBoost, same settings, BASE-9 | 0.5888 | 0.6911 | 0.9693 |
+| LightGBM, 10:1 | 0.6285 | 0.7276 | 0.9779 |
+| XGBoost, full | 0.6118 | 0.7316 | 0.9797 |
+| LightGBM, full | 0.6033 | 0.7344 | 0.9800 |
+| Random forest | 0.6016 | 0.7071 | 0.9750 |
+| Logistic regression | 0.3616 | 0.4337 | 0.9416 |
 
-## 3. Business Cost Threshold Optimization & 3-Tier Policy
+Removing the five label-conditioned attributes and their combined risk count reduced test AP by 0.0304. This is a score difference, not a percentage attribution or evidence of real-world performance. The SHAP ranking describes a fraud-enriched sample (all 1,328 test frauds and 4,000 sampled legitimate transactions, seed 42).
 
-![Cost Sensitivity & 3-Tier Policy Split](figs/m5_03_cost_curve_and_sensitivity.png)
+![Benchmark and ablation](figs/m5_01_benchmark_and_ablation.png)
+![Precision-recall and calibration](figs/m5_02_pr_roc_and_calibration.png)
 
-**Cost Model Assumptions:** Missed fraud (`FN`) = `100% × amount`; False auto-block (`FP`) = `α × amount` (`α = 5%` primary, sensitivity `2%–10%`); Manual review = `$500` analyst cost + `0.5% × amount` light friction + `90%` analyst fraud catch rate (`≤ 50 reviews/step` cap); Auto-block guardrail = EDA's **`FPR by value ≤ 1.51%`**.
+| Test action counted as positive | Alerts | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| Default, 0.50 | 564 | 95.39% | 40.51% | 0.5687 |
+| Binary, 0.30 | 1,020 | 75.20% | 57.76% | 0.6533 |
+| Three-tier: block only | 901 | 79.69% | 54.07% | 0.6442 |
+| Three-tier: review or block | 3,996 | 28.25% | 85.02% | 0.4241 |
 
----
+**Cost model.** All figures use PaySim currency units (CU). Missed fraud costs the full amount; a false block costs 5% of legitimate value (sensitivity: 2% and 10%). Each review costs 500 CU plus 0.5% of legitimate value for delay. Analysts are assumed to stop 90% of referred fraud value, not every fraud referred.
 
-## 4. Head-to-Head vs. EDA `[Q4]` Baselines & Held-Out Test Matrix
+| Policy | Test VDR | Legitimate value blocked | Test loss (million CU) |
+|---|---:|---:|---:|
+| Approve all | 0% | 0% | 2,262.5 |
+| Transfer above 200,000 CU | 50.09% | 37.30% | 1,395.9 |
+| Transfer or cash-out ≥ 7,821,998.44 CU | 46.57% | 3.67% | 1,235.0 |
+| Default | 81.57% | 0.52% | 420.8 |
+| Binary | 91.66% | 2.73% | 208.2 |
+| Three-tier, including expected review outcome | 97.69% | 2.52% | 77.3 |
 
-![Policy Comparison vs EDA Baselines & Test Action Matrix](figs/m5_04_policy_comparison_and_cm.png)
+**Operational limits.** Review reduced estimated validation loss from 240.6M to 84.6M CU. The exported policy averaged 49.53 validation reviews/hour and blocked 1.21% of legitimate value. On test it blocked **2.52%**, above the project limit of 1.51%. Reassess the block threshold on fresh labelled windows. The 50 reviews/hour constraint is an average, not a queue cap: test averaged 26.01, exceeded 50 in 20 of 119 hours and peaked at 575. The loss calculation assumes all referrals are processed.
 
-| Policy (Frozen Thresholds on Held-Out Test, `$2.26B` Fraud) | VDR / Eff. VDR | Auto-Block FPR (val) | Alerts / Step | Total Business Cost | Net Loss Avoided |
-|---|---:|---:|---:|---:|---:|
-| Do Nothing (Approve All) | `0.00%` | `0.00%` | `0.0` | `$2,262.5M` | `$0.0M` |
-| EDA Documented Rule (`TRANSFER > 200k`) | `50.09%` | `37.30%` *(violates!)* | `53.4` | `$1,395.9M` | `$866.6M` |
-| EDA Amount-Only (`≥ $7.82M`, Valid `1.51%` rule) | `46.57%` | `3.67%` *(drifted)* | `1.4` | `$1,235.0M` | `$1,027.5M` |
-| **Champion Binary (`T* = 0.300`)** | `91.66%` | `2.73%` | `8.6` | `$208.1M` | `$2,054.4M` |
-| **Champion 3-Tier (`T_rev=0.010`, `T_blk=0.340`)** | **`97.69%`** | `2.52%`* | `7.6` blk + `26.0` rev | **`$77.3M`** (`-96.6%`) | **`$2,185.2M`** |
-
-> **Direct Handoff to Module 7 (Monitoring):** Both EDA's Amount-Only rule (`1.49% → 3.67%`) and our frozen Auto-Block threshold (`1.21% → 2.52%`) crossed the `1.51%` FPR-by-value guardrail on Test due to tail-of-month legitimate volume decline — concrete proof for setting an automated **rolling-window FPR drift & re-thresholding trigger** in Module 7.
-
----
-
-## 5. Model Explainability (SHAP TreeExplainer)
-
-![SHAP Feature Importance & Beeswarm](figs/m5_05_shap_explainability.png)
-
-- **Top 8 drivers are 100% Real PaySim features** (`type_PAYMENT`, `dest_prior_tx_count`, `hour_of_day`, `log_amount`, `type_CASH_OUT`, `type_TRANSFER`, `type_CASH_IN`, `amount_to_type_median`); the strongest synthetic feature (`n_risk_flags`) ranks **#9** as a realistic secondary tie-breaker.
-
----
-
-## 6. Exported Artifacts Ready for Modules 6 & 7
-
-| Artifact | Purpose |
-|---|---|
-| `artifacts/model/champion_model.joblib` (`0.10 MB`) | Lightweight tuned XGBoost model for free-tier FastAPI / Streamlit (Mod 6) |
-| `artifacts/model/calibrator.joblib` + `model_config.json` | Portable Platt calibrator, `T_review=0.010`, `T_block=0.340`, train medians, `3×IQR` fences & ordinal maps (Mod 6) |
-| `artifacts/module5/valid_predictions.parquet` & `test_predictions.parquet` | Scored transactions with `step`, `amount`, `type`, `cal_prob`, `tier` (Mod 7 Evidently & rolling metrics) |
-| `Module_5_Model_Development.ipynb` | Executed end-to-end grading notebook |
+![Validation thresholds and test tiers](figs/m5_03_cost_curve_and_sensitivity.png)
+![Costs and test action matrix](figs/m5_04_policy_comparison_and_cm.png)
+![TreeSHAP on the test sample](figs/m5_05_shap_explainability.png)

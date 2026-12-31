@@ -3831,19 +3831,19 @@
     "alpha": 0.05,
     "tiers": {
       "approve": {
-        "count": 201922,
+        "count": 201920,
         "fraud": 176,
-        "legit": 201746,
+        "legit": 201744,
         "fraud_value": 29801210.07
       },
       "manual_review": {
-        "count": 5942,
+        "count": 5944,
         "fraud": 414,
-        "legit": 5528,
+        "legit": 5530,
         "precision_pct": 6.97,
         "fraud_value": 209436356.25,
-        "legit_value": 2212925673.8,
-        "per_step": 49.52
+        "legit_value": 2213573086.32,
+        "per_step": 49.53
       },
       "auto_block": {
         "count": 1032,
@@ -3855,25 +3855,25 @@
         "per_step": 8.6
       }
     },
-    "flagged_alerts": 6974,
-    "flagged_per_step": 58.12,
+    "flagged_alerts": 6976,
+    "flagged_per_step": 58.13,
     "flagged_precision_pct": 15.6,
     "flagged_recall_pct": 86.08,
     "flagged_f1": 0.2641,
     "effective_vdr_pct": 96.96,
     "auto_block_vdr_pct": 85.65,
     "fpr_value_autoblock_pct": 1.2128,
-    "fpr_value_all_flagged_pct": 7.9816,
+    "fpr_value_all_flagged_pct": 7.9836,
     "within_151_autoblock_guardrail": true,
     "within_review_cap": true,
     "cost_breakdown": {
       "missed_fraud_approved": 29801210.07,
       "review_fraud_slip": 20943635.62,
-      "review_ops_and_friction": 14035628.37,
+      "review_ops_and_friction": 14039865.43,
       "autoblock_false_decline": 19824869.0
     },
-    "total_business_cost": 84605343.07,
-    "net_loss_avoided": 1582236392.96,
+    "total_business_cost": 84609580.13,
+    "net_loss_avoided": 1582232155.9,
     "net_fraud_cost_rate_pct": 0.2462,
     "cost_reduction_vs_do_nothing_pct": 94.92
   },
@@ -3884,19 +3884,19 @@
       "alpha": 0.02,
       "tiers": {
         "approve": {
-          "count": 201922,
+          "count": 201920,
           "fraud": 176,
-          "legit": 201746,
+          "legit": 201744,
           "fraud_value": 29801210.07
         },
         "manual_review": {
-          "count": 5730,
+          "count": 5732,
           "fraud": 371,
-          "legit": 5359,
+          "legit": 5361,
           "precision_pct": 6.47,
           "fraud_value": 186169520.33,
-          "legit_value": 2117823437.78,
-          "per_step": 47.75
+          "legit_value": 2118470850.3,
+          "per_step": 47.77
         },
         "auto_block": {
           "count": 1244,
@@ -3908,25 +3908,25 @@
           "per_step": 10.37
         }
       },
-      "flagged_alerts": 6974,
-      "flagged_per_step": 58.12,
+      "flagged_alerts": 6976,
+      "flagged_per_step": 58.13,
       "flagged_precision_pct": 15.6,
       "flagged_recall_pct": 86.08,
       "flagged_f1": 0.2641,
       "effective_vdr_pct": 97.1,
       "auto_block_vdr_pct": 87.04,
       "fpr_value_autoblock_pct": 1.5037,
-      "fpr_value_all_flagged_pct": 7.9816,
+      "fpr_value_all_flagged_pct": 7.9836,
       "within_151_autoblock_guardrail": true,
       "within_review_cap": true,
       "cost_breakdown": {
         "missed_fraud_approved": 29801210.07,
         "review_fraud_slip": 18616952.03,
-        "review_ops_and_friction": 13454117.19,
+        "review_ops_and_friction": 13458354.25,
         "autoblock_false_decline": 9831992.32
       },
-      "total_business_cost": 71704271.61,
-      "net_loss_avoided": 1595137464.42,
+      "total_business_cost": 71708508.68,
+      "net_loss_avoided": 1595133227.35,
       "net_fraud_cost_rate_pct": 0.2087,
       "cost_reduction_vs_do_nothing_pct": 95.7
     },
@@ -3936,19 +3936,19 @@
       "alpha": 0.05,
       "tiers": {
         "approve": {
-          "count": 201922,
+          "count": 201920,
           "fraud": 176,
-          "legit": 201746,
+          "legit": 201744,
           "fraud_value": 29801210.07
         },
         "manual_review": {
-          "count": 5942,
+          "count": 5944,
           "fraud": 414,
-          "legit": 5528,
+          "legit": 5530,
           "precision_pct": 6.97,
           "fraud_value": 209436356.25,
-          "legit_value": 2212925673.8,
-          "per_step": 49.52
+          "legit_value": 2213573086.32,
+          "per_step": 49.53
         },
         "auto_block": {
           "count": 1032,
@@ -3960,25 +3960,25 @@
           "per_step": 8.6
         }
       },
-      "flagged_alerts": 6974,
-      "flagged_per_step": 58.12,
+      "flagged_alerts": 6976,
+      "flagged_per_step": 58.13,
       "flagged_precision_pct": 15.6,
       "flagged_recall_pct": 86.08,
       "flagged_f1": 0.2641,
       "effective_vdr_pct": 96.96,
       "auto_block_vdr_pct": 85.65,
       "fpr_value_autoblock_pct": 1.2128,
-      "fpr_value_all_flagged_pct": 7.9816,
+      "fpr_value_all_flagged_pct": 7.9836,
       "within_151_autoblock_guardrail": true,
       "within_review_cap": true,
       "cost_breakdown": {
         "missed_fraud_approved": 29801210.07,
         "review_fraud_slip": 20943635.62,
-        "review_ops_and_friction": 14035628.37,
+        "review_ops_and_friction": 14039865.43,
         "autoblock_false_decline": 19824869.0
       },
-      "total_business_cost": 84605343.07,
-      "net_loss_avoided": 1582236392.96,
+      "total_business_cost": 84609580.13,
+      "net_loss_avoided": 1582232155.9,
       "net_fraud_cost_rate_pct": 0.2462,
       "cost_reduction_vs_do_nothing_pct": 94.92
     },

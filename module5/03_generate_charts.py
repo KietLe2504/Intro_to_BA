@@ -72,7 +72,7 @@ def make_chart_01(bench: pd.DataFrame, summary: dict) -> None:
     )
     fig.text(
         0.5, 0.925,
-        "XGBoost & LightGBM dominate linear LR (+0.25 PR-AUC) • SMOTENC slightly hurts all 4 models • ~94–96% of PR-AUC comes from real PaySim features",
+        "SMOTENC reduced validation AP for all four families vs 10:1 sampling. Removing generated features reduced test AP by 0.0304.",
         ha="center", fontsize=10.0, color=C_SLATE,
     )
 
@@ -109,7 +109,7 @@ def make_chart_01(bench: pd.DataFrame, summary: dict) -> None:
                 )
 
     ax1.annotate(
-        "LGBM full spw=1078 collapses (0.034)!\nRescued to 0.603 via max_delta_step",
+        "LGBM at full class weight: 0.034\nTuned full-data fit: 0.603",
         xy=(2 + offsets[3], 0.055), xytext=(0.02, 0.50),
         fontsize=8.2, fontweight="bold", color="#991B1B",
         bbox=dict(boxstyle="round,pad=0.32", facecolor="#FEF2F2", edgecolor="#FCA5A5"),
@@ -186,7 +186,7 @@ def make_chart_02(summary: dict) -> None:
     )
     fig.text(
         0.5, 0.925,
-        "Champion XGBoost generalizes even stronger out-of-time on Test (0.7215 PR-AUC) • Platt Sigmoid cuts Brier 64.5% & ECE 21× with zero PR-AUC loss",
+        "Test prevalence differs from validation. Platt reduced validation Brier by 64.5%; pooled AP was 0.63424 vs 0.63422 raw.",
         ha="center", fontsize=10.0, color=C_SLATE,
     )
 
@@ -262,7 +262,7 @@ def make_chart_03(summary: dict) -> None:
     )
     fig.text(
         0.5, 0.925,
-        "Optimal binary cutoff T*=0.30 minimizes dollar loss inside EDA's 1.51% FPR guardrail • Adding Manual Review cuts total cost another 3×",
+        "Validation: the binary cutoff of 0.30 met the 1.51% limit by value. Adding review reduced estimated loss from 240.6M to 84.6M CU.",
         ha="center", fontsize=10.0, color=C_SLATE,
     )
 
@@ -285,10 +285,10 @@ def make_chart_03(summary: dict) -> None:
     # Highlight primary alpha=5% optimum + 3-tier cost benchmark line
     b5 = summary["binary_best_valid"]["0.05"]["guarded"]
     t3_va_cost = summary["tier3_valid"]["total_business_cost"] / 1e6
-    ax1.axhline(t3_va_cost, color=C_PURPLE, linestyle="--", lw=1.8, label=f"3-Tier Policy Cost on Valid (\\${t3_va_cost:.1f}M!)")
+    ax1.axhline(t3_va_cost, color=C_PURPLE, linestyle="--", lw=1.8, label=f"Three-tier validation loss ({t3_va_cost:.1f}M CU)")
 
     ax1.annotate(
-        f"Binary Optimum (α=5%)\nT* = {b5['threshold']:.2f} | Cost = \\${b5['total_business_cost']/1e6:.1f}M\n(VDR={b5['vdr_pct']:.1f}%, FPR={b5['fpr_value_pct']:.2f}%)",
+        f"Binary Optimum (α=5%)\nT* = {b5['threshold']:.2f} | Cost = {b5['total_business_cost']/1e6:.1f}M CU\n(VDR={b5['vdr_pct']:.1f}%, FPR={b5['fpr_value_pct']:.2f}%)",
         xy=(b5["threshold"], b5["total_business_cost"] / 1e6),
         xytext=(0.45, 520),
         fontsize=8.6, fontweight="bold", color=C_DARK,
@@ -299,7 +299,7 @@ def make_chart_03(summary: dict) -> None:
     ax1.set_xlim(0.0, 0.95)
     ax1.set_ylim(0, 1450)
     ax1.set_xlabel("Candidate Probability Threshold (Calibrated p)")
-    ax1.set_ylabel("Total Validation Business Cost (\\$ Millions)")
+    ax1.set_ylabel("Validation loss (million CU)")
     ax1.set_title("A. Binary Cost Sensitivity (α ∈ {2%, 5%, 10%}) on Validation", pad=10)
     ax1.grid(alpha=0.3, linestyle="--")
     ax1.legend(loc="upper left", fontsize=8.0, frameon=True, facecolor="white", edgecolor="#E2E8F0")
@@ -321,12 +321,12 @@ def make_chart_03(summary: dict) -> None:
         100.0 * tiers["auto_block"]["fraud_value"] / tot_fv,
     ]
 
-    bar_labels = ["Share of ALL\nTransactions\n(89,688 rows)", "Share of ALL\nFraud Dollars\n(\\$2.26B total)"]
+    bar_labels = ["Share of ALL\nTransactions\n(89,688 rows)", "Share of ALL\nFraud value\n(2.26B CU total)"]
     y_pos = np.array([0, 1])
     tier_colors = [C_GREEN, C_AMBER, C_RED]
     tier_names = [
-        f"APPROVE (p < {t3['t_review']:.3f})",
-        f"MANUAL REVIEW ({t3['t_review']:.3f} ≤ p < {t3['t_block']:.2f})",
+        f"APPROVE (p < {t3['t_review']:.5f})",
+        f"MANUAL REVIEW ({t3['t_review']:.5f} ≤ p < {t3['t_block']:.2f})",
         f"AUTO-BLOCK (p ≥ {t3['t_block']:.2f})",
     ]
 
@@ -344,11 +344,11 @@ def make_chart_03(summary: dict) -> None:
     card_txt = (
         f"HELD-OUT TEST RESULTS (Frozen Thresholds from Valid — Zero Re-Tuning):\n"
         f"• AUTO-BLOCK:  {tiers['auto_block']['count']:,} txs ({tiers['auto_block']['per_step']:.1f}/step) | "
-        f"{tiers['auto_block']['precision_pct']:.1f}% prec | Stops \\${tiers['auto_block']['fraud_value']/1e6:,.1f}M (90.9% fraud \\$)\n"
-        f"• MANUAL REVIEW: {tiers['manual_review']['count']:,} txs ({tiers['manual_review']['per_step']:.1f}/step, ≤50 cap) | "
-        f"Catches {tiers['manual_review']['fraud']:,} more frauds (\\${tiers['manual_review']['fraud_value']/1e6:,.1f}M)\n"
-        f"• AUTO-APPROVE: {tiers['approve']['count']:,} txs (95.5% frictionless!) | Only \\${tiers['approve']['fraud_value']/1e6:,.1f}M (1.6%) missed\n"
-        f"• EFFECTIVE VDR = {t3['effective_vdr_pct']:.2f}%  |  NET SAVED = \\${t3['net_loss_avoided']/1e9:.2f}B  |  COST CUT = −{t3['cost_reduction_vs_do_nothing_pct']:.1f}%"
+        f"{tiers['auto_block']['precision_pct']:.1f}% precision | {tiers['auto_block']['fraud_value']/1e6:,.1f}M CU stopped\n"
+        f"• REVIEW: {tiers['manual_review']['count']:,} orders ({tiers['manual_review']['per_step']:.1f}/hour on average) | "
+        f"{tiers['manual_review']['fraud']:,} frauds referred, 90% of value assumed stopped\n"
+        f"• APPROVE: {tiers['approve']['count']:,} orders | {tiers['approve']['fraud_value']/1e6:,.1f}M CU of fraud missed\n"
+        f"• EFFECTIVE VDR = {t3['effective_vdr_pct']:.2f}%  |  MODELLED SAVING = {t3['net_loss_avoided']/1e9:.2f}B CU  |  LOSS REDUCTION = {t3['cost_reduction_vs_do_nothing_pct']:.1f}%"
     )
     ax2.text(
         0.5, -0.22, card_txt, transform=ax2.transAxes, ha="center", va="top", fontsize=8.2, color=C_DARK,
@@ -382,7 +382,7 @@ def make_chart_04(summary: dict) -> None:
     )
     fig.text(
         0.5, 0.925,
-        "Champion 3-Tier policy slashes total dollar loss by 94.9% (Valid) and 96.6% (Test) — crushing every rule-based baseline from EDA [Q4]",
+        "Estimated loss relative to approving all orders fell by 94.9% on validation and 96.6% on test, assuming 90% of reviewed fraud value is stopped.",
         ha="center", fontsize=10.0, color=C_SLATE,
     )
 
@@ -396,7 +396,7 @@ def make_chart_04(summary: dict) -> None:
         "EDA Rule\n(TRANSFER > 200k)",
         "EDA Amount-Only\n(1.51% FPR Rule)",
         "Champion Binary\n(Frozen T*=0.30)",
-        "Champion 3-Tier\n(Frozen 0.01/0.34)",
+        "Champion 3-Tier\n(Frozen 0.01001/0.34)",
     ]
     valid_costs = [
         eda_v["Do Nothing (Approve All)"]["total_business_cost"] / 1e6,
@@ -415,19 +415,19 @@ def make_chart_04(summary: dict) -> None:
 
     y = np.arange(len(pol_labels))
     h = 0.35
-    b1 = ax1.barh(y - h / 2, valid_costs, height=h, color=C_BLUE, alpha=0.86, label="Validation Cost (\\$M, 120 steps)")
-    b2 = ax1.barh(y + h / 2, test_costs, height=h, color=C_AMBER, alpha=0.90, label="Held-Out Test Cost (\\$M, 119 steps)")
+    b1 = ax1.barh(y - h / 2, valid_costs, height=h, color=C_BLUE, alpha=0.86, label="Validation loss (million CU, 120 steps)")
+    b2 = ax1.barh(y + h / 2, test_costs, height=h, color=C_AMBER, alpha=0.90, label="Test loss (million CU, 119 steps)")
 
     for bar, v in zip(b1, valid_costs):
-        ax1.text(v + 30, bar.get_y() + bar.get_height() / 2, f"\\${v:,.0f}M", va="center", fontsize=8.8, color=C_BLUE, fontweight="bold")
+        ax1.text(v + 30, bar.get_y() + bar.get_height() / 2, f"{v:,.0f}", va="center", fontsize=8.8, color=C_BLUE, fontweight="bold")
     for bar, v in zip(b2, test_costs):
-        ax1.text(v + 30, bar.get_y() + bar.get_height() / 2, f"\\${v:,.0f}M", va="center", fontsize=8.8, color="#B45309", fontweight="bold")
+        ax1.text(v + 30, bar.get_y() + bar.get_height() / 2, f"{v:,.0f}", va="center", fontsize=8.8, color="#B45309", fontweight="bold")
 
     ax1.set_yticks(y)
     ax1.set_yticklabels(pol_labels, fontsize=9.4, fontweight="bold")
     ax1.invert_yaxis()
     ax1.set_xlim(0, 2700)
-    ax1.set_xlabel("Total Business Cost = Missed Fraud + False-Block & Review Cost (\\$ Millions, LOWER IS BETTER)")
+    ax1.set_xlabel("Missed fraud + false-block and review costs (million CU)")
     ax1.set_title("A. Total Business Cost: EDA Baselines vs. Champion Model", pad=10)
     ax1.grid(axis="x", alpha=0.3, linestyle="--")
     ax1.legend(loc="lower right", fontsize=8.6, frameon=True, facecolor="white")
@@ -446,8 +446,8 @@ def make_chart_04(summary: dict) -> None:
     ax2.set_xticklabels(["Actual LEGITIMATE\n(88,360 rows)", "Actual FRAUD\n(1,328 rows)"], fontsize=9.8, fontweight="bold")
     ax2.set_yticks([0, 1, 2])
     ax2.set_yticklabels([
-        "APPROVE\n(p < 0.010)",
-        "MANUAL REVIEW\n(0.010–0.340)",
+        "APPROVE\n(p < 0.01001)",
+        "MANUAL REVIEW\n(0.01001 ≤ p < 0.34)",
         "AUTO-BLOCK\n(p ≥ 0.340)",
     ], fontsize=9.6, fontweight="bold")
     ax2.set_title("B. Held-Out Test 3-Tier Action Matrix (Count & % of Class)", pad=10)
@@ -455,9 +455,9 @@ def make_chart_04(summary: dict) -> None:
     ax2.spines["right"].set_visible(True)
 
     cell_notes = [
-        ["True Negatives\n(Frictionless)", "Missed Fraud (FN)\nOnly \\$35.2M (1.6% \\$)"],
-        ["Light Review\n(26.0 total/step)", "Analyst Catches\n\\$171.0M (7.6% \\$)"],
-        ["False Auto-Blocks\n(FPR_val=2.52%*)", "Stopped Immediately\n\\$2,056M (90.9% \\$)"],
+        ["Legitimate approvals", "Missed fraud\n35.2M CU"],
+        ["Legitimate referrals", "Referred fraud\n171.0M CU before review"],
+        ["False auto-blocks\n(2.52% by value*)", "Stopped immediately\n2,056M CU"],
     ]
     for i in range(3):
         for j in range(2):
@@ -470,7 +470,7 @@ def make_chart_04(summary: dict) -> None:
     ax2.text(
         0.5, -0.18,
         "*Monitoring Finding for Module 7: Auto-Block FPR_val drifted from 1.21% (Valid) → 2.52% (Test)\n"
-        "due to tail-of-month volume drop — motivates Module 7 rolling FPR drift trigger!",
+        "Test exceeded the 1.51% limit. Monitor false blocks by value and reassess the blocking cutoff.",
         transform=ax2.transAxes, ha="center", va="top", fontsize=8.5, color="#92400E",
         bbox=dict(boxstyle="round,pad=0.38", facecolor="#FFFBEB", edgecolor="#FCD34D", lw=1.1),
     )
@@ -499,7 +499,7 @@ def make_chart_05(summary: dict, shap_npz: dict) -> None:
     )
     fig.text(
         0.5, 0.925,
-        "Top 8 drivers are 100% REAL PaySim features (type, destination history, hour, amount) — synthetic risk flags act only as a secondary tie-breaker (#9)",
+        "All 1,328 test frauds + 4,000 sampled legitimate orders. The first eight features come from PaySim; the generated risk count ranks ninth.",
         ha="center", fontsize=10.0, color=C_SLATE,
     )
 
@@ -511,7 +511,7 @@ def make_chart_05(summary: dict, shap_npz: dict) -> None:
         ax1.text(v + 0.012, bar.get_y() + bar.get_height() / 2, f"{v:.3f}", va="center", fontsize=8.9, fontweight="bold", color=C_DARK)
 
     # Custom legend patches
-    p_real = patches.Patch(color=C_BLUE, label="Real PaySim Features (Top 8!)")
+    p_real = patches.Patch(color=C_BLUE, label="PaySim-derived features")
     p_syn = patches.Patch(color=C_PURPLE, label="Synthetic Telemetry Features")
     ax1.legend(handles=[p_real, p_syn], loc="lower right", fontsize=8.8, frameon=True, facecolor="white")
 

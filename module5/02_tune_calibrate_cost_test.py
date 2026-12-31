@@ -384,25 +384,25 @@ def optimize_three_tier_thresholds(
         np.linspace(0.20, 0.90, 36),
         np.quantile(probs[probs > 0.005], np.linspace(0.05, 0.99, 30)),
     ]))
-    cand_t = cand_t[(cand_t >= 0.005) & (cand_t <= 0.95)]
+    # Evaluate the same five-decimal cutoffs that the API and prediction files use.
+    cand_t = np.unique(cand_t[(cand_t >= 0.005) & (cand_t <= 0.95)].round(5))
 
     best = None
-    best_fallback = None
 
     for i, t_rev in enumerate(cand_t):
         for t_blk in cand_t[i + 1:]:
             if t_blk - t_rev < 0.03:
                 continue
             res = eval_three_tier_policy(probs, y, amt, n_steps, float(t_rev), float(t_blk), alpha=alpha)
-            if best_fallback is None or res["total_business_cost"] < best_fallback["total_business_cost"]:
-                best_fallback = res
             if res["within_151_autoblock_guardrail"] and res["within_review_cap"]:
                 # Require non-trivial Manual Review & Auto-Block tiers for operational utility
                 if res["tiers"]["manual_review"]["count"] >= 20 and res["tiers"]["auto_block"]["count"] >= 20:
                     if best is None or res["total_business_cost"] < best["total_business_cost"]:
                         best = res
 
-    return best if best is not None else best_fallback
+    if best is None:
+        raise ValueError("No three-tier policy satisfies both validation guardrails")
+    return best
 
 
 def compute_eda_baselines(df: pd.DataFrame, n_steps: int, amount_guard_thr: float | None = None) -> tuple[dict, float]:
@@ -853,7 +853,7 @@ def main() -> None:
         f"    Ablation (BASE-9, no synth)       : PR-AUC={test_base_pr_auc:.5f} | ROC-AUC={test_base_roc_auc:.5f} | Synth lift=+{test_pr_auc - test_base_pr_auc:.5f}\n"
         f"    Frozen Binary (T*={t_binary_frozen:.4f})       : VDR={test_binary_frozen['vdr_pct']:.2f}% | FPR_val={test_binary_frozen['fpr_value_pct']:.3f}% | "
         f"Prec={test_binary_frozen['precision_pct']:.2f}% | Rec={test_binary_frozen['recall_pct']:.2f}% | F1={test_binary_frozen['f1']:.4f}\n"
-        f"    Frozen 3-Tier ({t_review_frozen:.3f}/{t_block_frozen:.3f}) : EffVDR={test_tier3_frozen['effective_vdr_pct']:.2f}% | "
+        f"    Frozen 3-Tier ({t_review_frozen:.5f}/{t_block_frozen:.3f}) : EffVDR={test_tier3_frozen['effective_vdr_pct']:.2f}% | "
         f"AutoBlk FPR_val={test_tier3_frozen['fpr_value_autoblock_pct']:.3f}% | "
         f"Rev/step={test_tier3_frozen['tiers']['manual_review']['per_step']:.1f} | "
         f"Cost Reduction vs Do Nothing = -{test_tier3_frozen['cost_reduction_vs_do_nothing_pct']:.1f}%"
