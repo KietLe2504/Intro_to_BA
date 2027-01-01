@@ -5,11 +5,11 @@ TxType = Literal["CASH_IN", "CASH_OUT", "DEBIT", "PAYMENT", "TRANSFER"]
 
 class Transaction(BaseModel):
     type: TxType
-    amount: float = Field(..., ge=0, description="Transaction amount (PaySim contains valid 0-amount rows)")
-    step: Optional[int] = Field(None, ge=0, description="Hour index; hour_of_day = step % 24 if hour not given")
+    amount: float = Field(..., ge=0, le=1e30, allow_inf_nan=False, description="Transaction amount (PaySim contains valid 0-amount rows)")
+    step: Optional[int] = Field(None, ge=0, description="PaySim starts at 1; hour_of_day = (step - 1) % 24 if hour not given")
     hour_of_day: Optional[int] = Field(None, ge=0, le=23)
-    nameDest: Optional[str] = None
-    dest_prior_tx_count: Optional[int] = Field(None, ge=0, description="If omitted, API counts per nameDest in RAM")
+    nameDest: Optional[str] = Field(None, max_length=128)
+    dest_prior_tx_count: Optional[int] = Field(None, ge=0, le=2147483647, description="Transactions at earlier steps; pass explicitly for stateless replay")
     account_age: Optional[Literal[">1y", "180-365d", "30-180d", "<30d"]] = None
     device_status: Optional[Literal["known", "new", "suspicious"]] = None
     failed_attempts: Optional[Literal["0", "1", "2-3", "4+"]] = None
@@ -26,4 +26,4 @@ class ScoreResponse(BaseModel):
     top_reasons: Optional[List[Reason]] = None
 
 class BatchRequest(BaseModel):
-    transactions: List[Transaction] = Field(..., max_length=1000)
+    transactions: List[Transaction] = Field(..., min_length=1, max_length=1000)

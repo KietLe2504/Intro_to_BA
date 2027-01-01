@@ -1,4 +1,4 @@
-# pinned to the versions the model was trained/verified with
+# Python 3.13, CPU demo and monitoring
 xgboost==3.4.1
 scikit-learn==1.9.1
 joblib==1.6.0
@@ -8,5 +8,7 @@ fastapi==0.165.2
 uvicorn==0.54.0
 pydantic==2.13.5
 streamlit==1.68.0
-httpx>=0.27
-evidently>=0.7
+httpx==0.29.0
+evidently==0.7.23
+pyarrow==26.0.1
+altair==6.4.0

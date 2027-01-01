@@ -1,7 +1,9 @@
 """Scoring engine: raw transaction -> 15 features -> XGBoost -> Platt calibration -> 3-tier action.
 Logic mirrors `score_live_transaction` in Module_5_Model_Development.ipynb."""
 import json, os, threading
-from collections import defaultdict
+from bisect import bisect_left, insort
+from collections import OrderedDict
+from functools import lru_cache
 from pathlib import Path
 import joblib
 import numpy as np
@@ -21,7 +23,8 @@ class Engine:
         self.features = self.cfg["features"]
         self.cal = self.cfg["calibrator_params"]
         self.pol = self.cfg["policy"]
-        self._dest_counts = defaultdict(int)   # in-RAM state (demo only; use Redis/feature store in prod)
+        # Bounded, process-local demo state. Explicit counts are stateless (UI replay).
+        self._dest_steps = OrderedDict()
         self._lock = threading.Lock()
 
     # ---- helpers
@@ -54,16 +57,22 @@ class Engine:
         }
 
     def resolve_dest_count(self, tx: dict, update_state: bool) -> int:
-        """Use the client's value if given, else the in-RAM count for nameDest."""
-        dest = tx.get("nameDest")
+        """Count observed events strictly before this step, including late arrivals."""
+        if tx.get("dest_prior_tx_count") is not None:
+            return int(tx["dest_prior_tx_count"])
+        dest, step = tx.get("nameDest"), tx.get("step")
+        if not dest or step is None:
+            return 0
         with self._lock:
-            if tx.get("dest_prior_tx_count") is not None:
-                n = int(tx["dest_prior_tx_count"])
-            else:
-                n = self._dest_counts[dest] if dest else 0
-            if update_state and dest:
-                self._dest_counts[dest] = max(self._dest_counts[dest], n) + 1
-        return n
+            history = self._dest_steps.get(dest, [])
+            prior = bisect_left(history, step)
+            if update_state:
+                insort(history, step)
+                self._dest_steps[dest] = history
+                self._dest_steps.move_to_end(dest)
+                if len(self._dest_steps) > 10000:
+                    self._dest_steps.popitem(last=False)
+            return prior
 
     # ---- scoring
     def score_many(self, txs: list, explain: bool = True, update_state: bool = True) -> list:
@@ -74,7 +83,7 @@ class Engine:
             for k in used:
                 tx[k] = DEFAULTS[k]
             if tx.get("hour_of_day") is None:
-                tx["hour_of_day"] = int(tx["step"]) % 24 if tx.get("step") is not None else 12
+                tx["hour_of_day"] = (int(tx["step"]) - 1) % 24 if tx.get("step") is not None else 12
                 used.append("hour_of_day")
             tx["dest_prior_tx_count"] = self.resolve_dest_count(tx, update_state)
             rows.append(self.featurize(tx)); filled.append(used)
@@ -100,9 +109,6 @@ class Engine:
         return self.score_many([tx], **kw)[0]
 
 
-_engine = None
+@lru_cache(maxsize=1)
 def get_engine() -> Engine:
-    global _engine
-    if _engine is None:
-        _engine = Engine()
-    return _engine
+    return Engine()

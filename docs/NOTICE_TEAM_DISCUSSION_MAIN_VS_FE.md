@@ -1,28 +1,9 @@
-# Notice for Team Discussion: `main` vs `origin/FE` Reconciliation (Item 4)
+# Which data and features should I use?
 
-> **STATUS: NOT MODIFIED ON THIS BRANCH**  
-> All items below belong to Modules 1 & 3 / repo-level synchronization and are **left untouched** for team alignment before merging into `main` for final submission.
+Use the **five categorical context fields** described in the [data dictionary](Data_Dictionary.md). The earlier six-continuous-field design, `FE_OUTPUT.zip` and the old branch comparison figure are historical material. They are not inputs to the submitted model.
 
----
+- **Generation:** [generate_synthetic.py](../module5/generate_synthetic.py) reconstructs the team's extension from the original 11-column PaySim CSV. With seed 42, the generated values matched the supplied archive in all 23 columns over 6,362,620 rows. The comparison checks parsed values, not the compressed file bytes. Set `PAYSIM_REFERENCE` to repeat it.
+- **Cleaning and exploration:** Module 3 keeps 17 columns for diagnosis. Module 4 compares alternatives. [prepare_modelling_data.py](../module5/prepare_modelling_data.py) takes the Module 3 Parquet and applies the [final feature decisions](FE_FIXES_DECISION.md). The [model contract](../data_ready/metadata.json) lists 15 predictors, including six derived from the simulated context, and a nine-predictor baseline with no added context.
+- **Scope:** The generator uses `isFraud` and a balance check that requires a post-payment value (`inc_scale=0.25`). Neither is passed directly to the classifier, but the generated categories still carry information from both. The experiment measures a simulation. Setting `inc_scale` to zero would change the dataset and would **not** remove the dependence on the label.
 
-## Branch & Rubric Alignment Map
-
-![Notice — main vs origin/FE Gaps](figs/04_notice_main_vs_fe_gaps.png)
-
----
-
-## Quick Decision Checklist for Team Sync
-
-| # | Discussion Point | Suggested Owner | Blocking Module 5? | Required for Rubric? |
-|---|---|---|---|---|
-| **1** | Standardize repo on `origin/FE` v2 synthetic design, and restore updated `Module_1` + `Module_3` notebooks when merging `FE → main` | Long + Hùng Anh | No | **Yes** (End-to-end Modules 1–4 in repo) |
-| **2** | Update `Data_Dictionary.md` from v1 (6 continuous cols) → v2 (5 categorical cols matching `synthetic_data.md`) | Long + Hùng Anh | No | **Yes** (*"complete data dictionary"*) |
-| **3** | Commit the Python script/notebook that generates `data_synthetic.csv` into GitHub (currently only `synthetic_data.md` + Drive link) | Hùng Anh | No | **Yes** (*"all code authored by team members"*) |
-| **4** | Decide on `inc_scale = 0.25` (`consistent` input uses `oldbalanceOrg`/`newbalanceOrig`): set `inc_scale = 0` if regenerating, or explicitly disclose in Module 8 report | Hùng Anh + Team | No | Optional (strengthens leakage defense) |
-
----
-
-## Why We Left This Untouched Now
-
-1. **Non-blocking:** `data_ready/` is already built directly from `origin/FE`'s `data_synthetic.csv` so Module 5–8 development can proceed immediately without overwriting teammates' Modules 1 & 3 work.
-2. **Ownership clarity:** Rebuilding synthetic data or editing Module 1/3 notebooks affects everyone's upstream deliverables and should be agreed upon together before merging into `main`.
+Follow the [rebuild instructions](../README.md#reproduce-on-modal-cpu) to reproduce the splits, refit the selected model or repeat the full search. No manual transfer from another branch is required.

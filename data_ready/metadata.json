@@ -196,6 +196,6 @@
   "limitations": [
     "Synthetic features (account_age_ord..ip_billing_dist_ord, n_risk_flags) were generated using isFraud in origin/FE; always report BASE_only_clean alongside C_no_balance_clean in Module 5.",
     "dest_prior_tx_count requires a strictly prior-step destination counter when serving live predictions in Module 6.",
-    "Pending team discussion (Item 4): main vs origin/FE branch reconciliation, Data_Dictionary.md update, synthetic generator code commit, and inc_scale=0.25 review — see docs/NOTICE_TEAM_DISCUSSION_MAIN_VS_FE.md."
+    "See docs/Data_Dictionary.md and module5/generate_synthetic.py for the frozen categorical schema."
   ]
 }

@@ -1,0 +1,16 @@
+{
+  "source": "real",
+  "scenario": "none",
+  "window_steps": 24,
+  "label_delay": 1,
+  "windows": 5,
+  "decided_on_window": "721\u2013743",
+  "status": "act",
+  "action": "RETRAIN model on recent labelled data",
+  "any_action_required": true,
+  "evidently": {
+    "path": "reports/drift_report.html",
+    "drifted_columns": 1,
+    "drift_share": 0.0625
+  }
+}

@@ -2,6 +2,7 @@
 import sys
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -53,7 +54,9 @@ def config_controls(is_real, seed, per_step, n_steps) -> dict:
                          help=f"Deployed value: {POL['t_block']} (model_config.json)")
     tr = st.number_input("T_review (what-if)", 0.001, 0.5, float(POL["t_review"]), 0.001, format="%.3f", key="mon_trev",
                          help=f"Deployed value: {POL['t_review']} (model_config.json)")
-    return dict(is_real=is_real, ref=ref, cur0=cur0, scen=scen, start=start, window=window, delay=delay, now=now, tb=tb, tr=tr)
+    source_key = ('paysim',) if is_real else ('synthetic', seed, per_step, n_steps)
+    return dict(is_real=is_real, ref=ref, cur0=cur0, scen=scen, start=start, window=window, delay=delay, now=now, tb=tb, tr=tr,
+                report_key=(source_key, scen, start, now))
 
 
 ICONS = {"Drifted features": "🧬", "Score PSI": "📊", "Effective VDR": "🛡️", "Auto-block FPR (value)": "⚖️",
@@ -80,11 +83,11 @@ def render(cfg: dict):
     real, ref, cur0 = cfg["is_real"], cfg["ref"], cfg["cur0"]
     scen, start, window, delay, now, tb, tr = (cfg[k] for k in ("scen", "start", "window", "delay", "now", "tb", "tr"))
     theme.page_header("Monitoring", "Is the deployed model still behaving like the one we validated?",
-                      [("Real Test sample" if real else "Synthetic stream", "info"),
+                      [("PaySim test split" if real else "Synthetic stream", "info"),
                        (f"Drift: {scen.split(' (')[0]}" if scenarios.SCENARIOS[scen] else "No drift injected", "grey"),
                        (f"Window {window} steps · label delay {delay}", "grey"), ("Settings: ⚙️ Config (sidebar)", "grey")])
     if real:
-        st.info(f"Real data: stratified sample of the Module 5 Valid (reference) and Test (production) splits, {len(ref):,} and {len(cur0):,} rows. "
+        st.info(f"Full PaySim validation (reference) and test (replay) splits: {len(ref):,} and {len(cur0):,} rows. "
                 f"Transaction volume per step is very uneven in PaySim, so use ~24-step windows (1 day); windows under {TRG['min_rows_per_window']} rows are skipped (⚪).", icon="ℹ️")
 
     cur = scenarios.apply(cur0, scen, start)
@@ -239,16 +242,24 @@ Windows with fewer than {TRG['min_rows_per_window']} rows are skipped (⚪). Win
     st.subheader("Evidently report")
     seen = cur[cur.step <= now]
     st.caption(f"Full reference-vs-production drift report on all {len(seen):,} replayed transactions (all features + risk score).")
+    # The Space has a read-only app directory. Keep the download private to this session.
+    if ss.get("ev_key") != cfg["report_key"]:
+        ss.pop("ev_res", None)
     if st.button("Generate Evidently report"):
-        with st.spinner("Running Evidently..."):
-            res = evidently_report.build(ref, seen, ROOT / "reports" / "drift_report.html")
-        ss["ev_res"] = res or {"error": "evidently is not installed (pip install evidently)"}
+        with st.spinner("Running Evidently..."), TemporaryDirectory() as tmp:
+            path = Path(tmp) / "drift_report.html"
+            res = evidently_report.build(ref, seen, path)
+            if res:
+                res.pop("path", None)
+                res["html"] = path.read_text(encoding="utf-8")
+            ss["ev_res"] = res or {"error": "Evidently is not installed."}
+            ss["ev_key"] = cfg["report_key"]
     res = ss.get("ev_res")
     if res and "error" in res:
         st.error(res["error"])
     elif res:
-        html = Path(res["path"]).read_text(encoding="utf-8")
-        st.success(f"{res['drifted_columns']} columns drifted ({res['drift_share']:.0%}) · saved to reports/drift_report.html")
+        html = res["html"]
+        st.success(f"{res['drifted_columns']} columns drifted ({res['drift_share']:.0%}) · report ready to download")
         st.download_button("⬇ Download HTML report", html, file_name="drift_report.html", mime="text/html")
         if st.checkbox("Show report here"):
             import streamlit.components.v1 as components
