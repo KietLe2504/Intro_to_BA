@@ -64,11 +64,17 @@ def test_evidently_report(stream, tmp_path):
     assert (tmp_path / "r.html").stat().st_size > 10_000 and 0 <= res["drift_share"] <= 1
 
 
-def test_real_sample_is_usable_for_monitoring():
-    if not (core.DATA / "test_sample.parquet").exists():
-        pytest.skip("real samples not present")
+def test_frozen_paysim_replay():
+    # Both full split pairs are required, including valid_predictions_sample.parquet.
     ref, cur = core.load("valid"), core.load("test")
-    assert cur.step.nunique() > 60 and 0.005 < cur.is_fraud.mean() < 0.03        # spans the whole period
+    assert (len(ref), len(cur)) == (208896, 89688)
+    assert ref.step.max() == 624 and cur.step.min() == 625
     ev = core.evaluate(ref, cur, 24, 1, int(cur.step.max()))
-    assert (~ev.thin).sum() >= 3
-    assert (ev.loc[ev.thin, "worst"] == 0).all()                                 # thin windows never alarm
+    assert ev.n.tolist() == [8578, 14661, 54890, 11287, 272]
+    assert not ev.thin.any()
+    assert ev.labeled.tolist() == [True, True, True, True, False]
+    assert ev.s_fpr.tolist() == [0, 1, 2, 0, 0]
+    assert "RE-THRESHOLD" in ev.iloc[2].action
+    last = ev.iloc[-1]
+    assert last.s_drift == 2 and np.isnan(last.eff_vdr) and np.isnan(last.fpr_value)
+    assert core.current_status(ev)["label"] == last.label

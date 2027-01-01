@@ -2,7 +2,7 @@
 
 **Branch:** `feat/fe-fixes-for-modelling` (branched directly from `origin/FE`)  
 **Parity Guarantee:** Every shared column across `train_undersampled`, `valid`, and `test` matches `origin/FE:FE_OUTPUT.zip` **100% row-for-row** (`max abs diff ≤ 3.6e-6`, exact medians & `3×IQR` fences).  
-**Scope:** Data preparation fixes **1–3 only** — no models trained, no changes to synthetic data generation (see [NOTICE_TEAM_DISCUSSION_MAIN_VS_FE.md](NOTICE_TEAM_DISCUSSION_MAIN_VS_FE.md) for Item 4).
+**Scope:** This note records the three decisions between exploratory feature engineering and training. See [the final data choice](NOTICE_TEAM_DISCUSSION_MAIN_VS_FE.md) for the generator and its limitations.
 
 ---
 
@@ -46,12 +46,6 @@
 
 ## Reproducibility
 
-```bash
-# 1. Regenerate ready-to-model parquet splits + metadata.json
-uv run --with pandas --with numpy --with pyarrow \
-    python3 prepare_modelling_data.py --input ../data/data_synthetic.csv.gz --output data_ready
+Follow the [CPU rebuild instructions](../README.md#rebuild-from-the-original-transactions) with the original PaySim CSV. The runner regenerates the context, executes Modules 2–4, and runs [prepare_modelling_data.py](../module5/prepare_modelling_data.py) on the cleaned Parquet. It compares all rows and columns in the three committed splits and refits the selected model. The full training split is generated under `working/rebuild-*/data_ready/`, not stored in Git.
 
-# 2. Regenerate all charts in docs/figs/
-uv run --with pandas --with numpy --with matplotlib \
-    python3 generate_handoff_charts.py
-```
+The figures above document the historical handoff from `origin/FE`. They are not runtime inputs or new training results.

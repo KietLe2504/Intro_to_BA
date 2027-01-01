@@ -95,10 +95,10 @@ pg = st.navigation([
 ])
 
 # ------------------------------------------------------------------ sidebar: stream clock + simulation settings
-sources = ["Synthetic stream"] + (["Real PaySim test sample"] if REAL.exists() else [])
+sources = ["Synthetic stream"] + (["Real PaySim test split"] if REAL.exists() else [])
 with st.sidebar.expander("⚙️ Config"):
     st.markdown("**Data**")
-    source = st.radio("Data source", sources, help="Real = stratified sample of the Module 5 Valid/Test splits. Used by every screen.")
+    source = st.radio("Data source", sources, help="Real = full Module 5 validation and test splits. Used by every screen.")
     is_real = source.startswith("Real")
     if is_real:
         n_steps = int(load_real().step.nunique())
@@ -130,7 +130,7 @@ if b1.button("+1 step", disabled=ss.step >= n_steps, width="stretch"):
     ss.step += 1; st.rerun()
 if b2.button("Run to end", disabled=ss.step >= n_steps, width="stretch"):
     ss.step = n_steps; st.rerun()
-st.sidebar.caption("Real Test sample: true PaySim labels (risk signals are synthetic by design)." if is_real
+st.sidebar.caption("PaySim test split: true PaySim labels (risk signals are synthetic by design)." if is_real
                    else "Synthetic data: labels are simulated, numbers are illustrative.")
 
 
@@ -189,7 +189,7 @@ def pending_queue(frame, decisions):
     return q.sort_values(["step", "rank"], ascending=[True, False])
 
 def header_chips():
-    return [("Real Test sample" if is_real else "Synthetic stream", "info"), (f"Step {ss.step}/{n_steps}", "grey"), ("Demo", "grey")]
+    return [("PaySim test split" if is_real else "Synthetic stream", "info"), (f"Step {ss.step}/{n_steps}", "grey"), ("Demo", "grey")]
 
 
 # ------------------------------------------------------------------ OVERVIEW
@@ -313,7 +313,8 @@ def record(idx, choice):
                                 "cal_prob": float(row.cal_prob), "amount": float(row.amount),
                                 "decision": choice, "is_fraud": int(fraud)}) + "\n")
     except OSError:
-        pass
+        # Read-only hosting: the decision still counts for this review session.
+        ss.decision_log_unavailable = True
 
 def show_case(idx, r):
     s = severity(r.cal_prob)
@@ -377,7 +378,11 @@ def review_stats():
         with c[0]: kpi_card("Value stopped", f"${stopped / 1e6:,.2f}M", "fraud blocked by you", GREEN, "🛡️")
         with c[1]: kpi_card("Let through", f"${through / 1e6:,.2f}M", "fraud you approved", RED, "⚠️")
         st.caption(f"Fraud found {tp}/{tp + fn} ({tp / max(tp + fn, 1) * 100:.0f}% of fraud in reviewed cases) · "
-                   f"false alarms {fp}/{fp + tn} of legitimate cases. Decisions are logged to `{DECISION_LOG.name}`.")
+                   f"false alarms {fp}/{fp + tn} of legitimate cases.")
+        if st.session_state.get("decision_log_unavailable"):
+            st.caption("Decisions are kept in this session only.")
+        else:
+            st.caption(f"Decisions are logged to `{DECISION_LOG.name}` on this instance.")
 
 def page_review():
     theme.page_header("Human review", "Only transactions inside the manual-review band reach the analyst; "

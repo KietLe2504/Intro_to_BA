@@ -1,48 +1,57 @@
-# Complete Data Dictionary — E-Commerce Payment Fraud Detection
+# PaySim data dictionary
 
-**Course**: Business Analytics — Group Project  
-**Role**: Data Engineer (Module 1: Synthetic Data Generation & Data Dictionary, Module 3: Data Cleaning)  
-**Dataset Scope**: Full PaySim Base Log + Synthetic Contextual Telemetry (`6,362,620` rows across all 5 transaction types: `CASH_IN`, `CASH_OUT`, `DEBIT`, `PAYMENT`, `TRANSFER`)
+The input is the [Kaggle PaySim CSV](https://www.kaggle.com/datasets/rupakroy/online-payments-fraud-detection-dataset). One row is one simulated payment event, not one customer. [The generator](../module5/generate_synthetic.py) preserves the 11 original columns and adds 12 columns. The resulting `working/data_synthetic.csv.gz` has **6,362,620 rows and 23 columns**, ordered by `step` with ties kept in input order. Types below are logical types; CSV readers must preserve category labels such as `0` as strings.
 
----
+## Original 11 columns
 
-## 1. Base Dataset Fields (Kaggle PaySim Log)
+| Column | Type | Unit / valid values | Meaning and use |
+|---|---|---|---|
+| `step` | int32 | simulated hour, 1–743 | Time split, time of day and recipient history. Not an absolute timestamp. |
+| `type` | category | `CASH_IN`, `CASH_OUT`, `DEBIT`, `PAYMENT`, `TRANSFER` | Transaction channel. DEBIT is the one-hot reference. |
+| `amount` | float64 | PaySim currency units (CU), ≥ 0 | Payment value. Keep the 16 zero-amount frauds; use uncapped amounts for costs. |
+| `nameOrig` | string | `C` followed by digits | Sender ID. Groups synthetic sender effects, not a predictor. |
+| `oldbalanceOrg` | float64 | CU, ≥ 0 | Sender balance before the transaction. Diagnostic only. |
+| `newbalanceOrig` | float64 | CU, ≥ 0 | Sender balance after the transaction. Diagnostic only. |
+| `nameDest` | string | `C` or `M` followed by digits | Recipient ID. Groups recipient effects and earlier activity; the ID is not a predictor. |
+| `oldbalanceDest` | float64 | CU, ≥ 0 | Recipient balance before payment. A merchant zero need not mean an empty account. Diagnostic only. |
+| `newbalanceDest` | float64 | CU, ≥ 0 | Recipient balance after payment. Diagnostic only. |
+| `isFraud` | int8 | 0 legitimate, 1 fraud | Simulator target; used in context generation, training and evaluation, never sent to the scoring API. |
+| `isFlaggedFraud` | int8 | 0 not flagged, 1 flagged | Simulator rule flag, not a fraud label. Removed during cleaning. |
 
-| Column Name | Data Type | Unit / Format | Valid Range / Values | Description & Cleaning / Modeling Role |
-|---|---|---|---|---|
-| `step` | `int32` | Hours | `[1, 743]` | Maps a unit of time in the real world where `1 step = 1 hour` over a 31-day simulation (`743` total steps). Validated for monotonic order; used for time-ordered splitting and velocity features. |
-| `type` | `category` | Categorical string | `{'CASH_IN', 'CASH_OUT', 'DEBIT', 'PAYMENT', 'TRANSFER'}` | Transaction channel/type. Standardized to uppercase trimmed strings. **All 5 types (`6,362,620` rows) are retained** in the cleaned dataset to preserve complete customer behavioral history and full transaction stream coverage. |
-| `amount` | `float64` | Currency unit | `[0.00, 92,445,516.64]` | Transaction value in local currency. `16` zero-amount rows (`amount == 0`, all `isFraud = 1`) and `3xIQR` high-value outliers are retained and explicitly flagged (`is_zero_amount`, `is_amount_outlier_3xIQR`). |
-| `nameOrig` | `string` | Account ID (`C...`) | Prefix `C` + digits (`6,353,307` unique) | Originating customer account identifier. Trimmed and verified to start with prefix `C`. Used in downstream feature engineering to track account-level velocity. |
-| `oldbalanceOrg` | `float64` | Currency unit | `[0.00, 59,585,040.37]` | Initial balance before the transaction. **Excluded in Module 3 Data Cleaning** due to post-decision cancellation leakage (`[Q1.4]`: fraudulent transactions are cancelled before balances are recorded). |
-| `newbalanceOrig` | `float64` | Currency unit | `[0.00, 49,585,040.37]` | Origin account balance after the transaction. **Excluded in Module 3 Data Cleaning** (post-decision state / target leakage). |
-| `nameDest` | `string` | Account ID (`C...` / `M...`) | Prefix `C` (customer) or `M` (merchant) | Destination recipient account identifier (`2,722,362` unique). `M` prefix occurs strictly in `PAYMENT` transactions (`2,151,495` rows). |
-| `oldbalanceDest` | `float64` | Currency unit | `[0.00, 356,015,889.35]` | Initial destination balance before the transaction (structurally `0` for all `M` merchant accounts). **Excluded in Module 3 Data Cleaning** due to post-decision cancellation leakage and structural missingness. |
-| `newbalanceDest` | `float64` | Currency unit | `[0.00, 356,179,278.92]` | Destination balance after the transaction (structurally `0` for all `M` merchant accounts). **Excluded in Module 3 Data Cleaning** (post-decision state / target leakage). |
-| `isFraud` | `int8` | Binary label | `{0, 1}` | Ground-truth target label (`1` = fraudulent transaction initiated by an attacker taking over an account via `TRANSFER` and cashing out via `CASH_OUT`; `0` = legitimate). Total fraud cases = `8,213` (`0.1291%`). |
-| `isFlaggedFraud` | `int8` | Binary flag | `{0, 1}` | Legacy simulator rule flag (`1` for `16` `TRANSFER` transactions `> 200,000`). Evaluated as a baseline policy in Module 1, then **excluded in Module 3 Data Cleaning** so models learn without rule leakage. |
+## Context generation: 5 sampled categories, 5 audit probabilities, 2 derived fields
 
----
+The categories are **simulated, not observed at checkout**. For each field, the generator samples a category from softmax probabilities. Its logit is `log(base) + isFraud × fraud_weight + 0.25 × (1 − consistent) × inconsistency_weight + entity_effect`. Each entity has a separate normal effect per category (mean 0, standard deviation 0.5). The default seed is 42. See [SPEC](../module5/generate_synthetic.py) for the exact coefficients and draw order, [design notes](synthetic_data.md) for assumptions and `working/data_synthetic_meta.json` for the run settings.
 
-## 2. Synthetically Generated Contextual & Behavioral Fields (Module 1)
+| Column | Type | Unit / valid values | Generation logic or business assumption |
+|---|---|---|---|
+| `consistent` | int8 | 0 or 1 | 1 if `abs(oldbalanceOrg − newbalanceOrig)` is close to `amount` (NumPy `isclose`, rtol 1e-5, atol 1e-8). Uses settlement information; never a model input. |
+| `account_age` | category | tenure band in days/years: `<30d`, `30-180d`, `180-365d`, `>1y` | Sender effect. New accounts receive more weight among frauds. Bands are labels, not measurements. |
+| `account_age_p` | float32 | probability, [0, 1] | Probability assigned to the sampled tenure band, rounded to four decimal places. |
+| `device_status` | category | `known`, `new`, `suspicious` | Sender effect. A new or suspicious device is more likely during account takeover. |
+| `device_status_p` | float32 | probability, [0, 1] | Probability of the sampled device status, rounded to four decimal places. |
+| `failed_attempts` | category | attempt count band: `0`, `1`, `2-3`, `4+` | Sender effect. More failed attempts are more likely for fraud. Sampled per event, not a measured 24-hour count. |
+| `failed_attempts_p` | float32 | probability, [0, 1] | Probability of the sampled attempt band, rounded to four decimal places. |
+| `addr_mismatch` | category | `match`, `mismatch` | Recipient effect. Shipping and billing addresses disagree more often on simulated frauds. |
+| `addr_mismatch_p` | float32 | probability, [0, 1] | Probability of the sampled match status, rounded to four decimal places. |
+| `ip_billing_dist` | category | relative location: `same_city`, `same_country`, `foreign_near`, `foreign_far` | Recipient effect. Greater IP-to-billing separation receives more weight among frauds; no coordinates or distances in km are generated. |
+| `ip_billing_dist_p` | float32 | probability, [0, 1] | Probability of the sampled location category, rounded to four decimal places. |
+| `hour_of_day` | int8 | hour, 0–23 | `(step − 1) % 24`; step 1 is midnight. Derived from PaySim, not sampled. |
 
-Every synthetically generated field below is produced in Python (`seed = 42`) to augment initiation-time transaction records with realistic e-commerce payment telemetry.
+**Interpretation:** `*_p` is not a predicted fraud probability. Dropping these fields and balance columns does not remove the information that `isFraud` and post-payment balances put into the five categories. Compare against the nine-feature PaySim-only model; the difference is not evidence of real-world lift.
 
-| Column Name | Data Type | Unit / Format | Valid Range | Business Assumption & Generation Logic |
-|---|---|---|---|---|
-| `account_age_days` | `int32` (`Integer`) | Days | `[1, 3650]` | **Assumption**: Newly created or recently registered throwaway accounts carry higher fraud risk, whereas long-tenured accounts are predominantly legitimate.<br>**Generation Logic**:<br>• `isFraud = 0`: Drawn from a `Gamma(shape = 3.0, scale = 150.0)` distribution skewed toward mature accounts (mean `~450` days), rounded and clipped at `[1, 3650]`.<br>• `isFraud = 1`: Mixture distribution where `70%` are young accounts (`Exponential(scale = 25.0)` days) and `30%` are mature accounts (`Gamma(shape = 3.0, scale = 150.0)` representing Account Takeover of established users), clipped at `[1, 3650]`. |
-| `device_trust_score` | `float32` (`Float`) | Continuous Score | `[0.0, 1.0]` | **Assumption**: Device/browser fingerprinting measures whether the transaction originates from a recognized, trusted hardware/browser history.<br>**Generation Logic**:<br>• `isFraud = 0`: Sampled from `Beta(alpha = 8.0, beta = 2.0)`, concentrated near `0.70–1.00` (mean `~0.80`) with a small tail for legitimate users on new devices.<br>• `isFraud = 1`: Sampled from `Beta(alpha = 2.0, beta = 6.0)`, concentrated near `0.05–0.45` (mean `~0.25`), reflecting unrecognized devices, headless browsers, or emulators used by attackers. |
-| `is_new_device` | `int8` (`Integer Binary`) | Binary Flag | `{0, 1}` | **Assumption**: Account takeover typically occurs from a device never previously associated with the user's account.<br>**Generation Logic**:<br>• `isFraud = 0`: Bernoulli trial with `P(is_new_device = 1) = 0.08` (normal device upgrades or secondary devices).<br>• `isFraud = 1`: Bernoulli trial with `P(is_new_device = 1) = 0.72`. |
-| `ip_billing_distance_km` | `float32` (`Float`) | Kilometers (`km`) | `[0.0, 15000.0]` | **Assumption**: A large physical distance between the IP geolocation at transaction initiation and the registered billing address indicates potential VPN/proxy usage or foreign account takeover.<br>**Generation Logic**:<br>• `isFraud = 0`: `LogNormal(mu = 2.5, sigma = 1.2)` centered around local proximity (`~12.8 km` median), mixed with `3%` `Uniform[500, 5000]` km outliers representing legitimate travelers, clipped at `[0.0, 15000.0]`.<br>• `isFraud = 1`: `LogNormal(mu = 6.2, sigma = 1.5)` shifted toward long-distance/cross-border anomalies (`~511 km` median, `~1,415 km` mean), clipped at `[0.0, 15000.0]`. |
-| `shipping_billing_mismatch` | `int8` (`Integer Binary`) | Binary Flag | `{0, 1}` | **Assumption**: In e-commerce payments (`PAYMENT`) or account-takeover fund transfers (`TRANSFER` / `CASH_OUT`), fraudsters frequently route goods or cash-out funds to a destination/beneficiary registered region that mismatches the originating account's primary billing address.<br>**Generation Logic**:<br>• `isFraud = 0`: Bernoulli trial with `P(shipping_billing_mismatch = 1) = 0.05` (e.g., legitimate customers sending gifts or paying remote merchants).<br>• `isFraud = 1`: Bernoulli trial with `P(shipping_billing_mismatch = 1) = 0.60`. |
-| `failed_auth_attempts_24h` | `int8` (`Integer`) | Count | `[0, 15]` | **Assumption**: Brute-force login attempts, card testing, or repeated PIN/OTP failures in the 24 hours prior to a transaction strongly signal unauthorized access.<br>**Generation Logic**:<br>• `isFraud = 0`: `Poisson(lambda = 0.15)` (`~86%` have `0` failed attempts), clipped at `[0, 15]`.<br>• `isFraud = 1`: `Poisson(lambda = 2.80)`, clipped at `[0, 15]`, reflecting credential stuffing or repeated trial-and-error attempts. |
+## Cleaning and model inputs
 
----
+Module 3 drops `isFlaggedFraud` and all five `*_p` columns, retaining 17 fields in `working/cleaning/data_cleaned_v2_pre_fe.parquet`. It keeps balances and `consistent` for diagnostics only. [Feature preparation](../module5/prepare_modelling_data.py) exports `step`, `amount`, `type`, `isFraud` and the 15 predictors below. The exact column order, category codes and fitted constants are in [metadata.json](../data_ready/metadata.json).
 
-## 3. Data Cleaning Quality & Outlier Treatment Flags (Added in Module 3)
+| Predictors | Type / range | Definition |
+|---|---|---|
+| `log_amount`, `amount_to_type_median` | float32, ≥ 0 | `log1p(amount)` and amount divided by the training median for its type. |
+| `is_amount_outlier` | int8, 0/1 | Above the training type's Q3 + 3 × IQR; no rows removed. |
+| `hour_of_day` | int8, 0–23 | Derived as above. |
+| `type_CASH_IN`, `type_CASH_OUT`, `type_PAYMENT`, `type_TRANSFER` | int8, 0/1 | One indicator per non-reference type. |
+| `dest_prior_tx_count` | int32, ≥ 0 events | Number of events for the same `nameDest` at **strictly earlier** steps. Same-step events do not count. |
+| `account_age_ord` | int8, 0–3 | `>1y`, `180-365d`, `30-180d`, `<30d`, in order from 0. |
+| `device_status_ord`, `failed_attempts_ord`, `addr_mismatch_ord`, `ip_billing_dist_ord` | int8, 0–2, 0–3, 0–1, 0–3 respectively | Zero-based codes in each field's listed order above. |
+| `n_risk_flags` | int8, 0–5 flags | Count of age code ≥ 3, device ≥ 1, attempts ≥ 2, mismatch ≥ 1 and distance ≥ 2. |
 
-| Column Name | Data Type | Unit / Format | Valid Range | Cleaning Rationale & Definition |
-|---|---|---|---|---|
-| `is_amount_outlier_3xIQR` | `int8` (`Integer Binary`) | Binary Flag | `{0, 1}` | `1` if `amount > Q3 + 3.0 * IQR` computed within each of the 5 transaction types (`CASH_IN`, `CASH_OUT`, `DEBIT`, `PAYMENT`, `TRANSFER`), `0` otherwise. Retained rather than dropped because extreme amounts carry disproportionately high fraud rates in `CASH_OUT` (`43.56%`) and `TRANSFER` (`2.84%`). |
-| `is_zero_amount` | `int8` (`Integer Binary`) | Binary Flag | `{0, 1}` | `1` if `amount == 0.0`, `0` otherwise. Captures the `16` simulator artefact transactions (`100%` of which are `isFraud = 1`) without deleting fraudulent records. |
-
+Only steps 1–504 determine training medians and fences. Steps 505–624 are validation; 625–743 are test. Only the training set is resampled.

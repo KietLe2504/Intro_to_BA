@@ -38,29 +38,38 @@ def test_defaults_reported_and_batch():
     b = c.post("/score_batch", json={"transactions": [s[0] for s in SAMPLES]}).json()["results"]
     assert [x["action"] for x in b] == [s[3] for s in SAMPLES]
 
-def test_dest_state_counts():
-    e = get_engine(); e._dest_counts.clear()
-    for _ in range(3):
-        c.post("/score", json={"type": "TRANSFER", "amount": 5000, "nameDest": "C1"})
-    assert e._dest_counts["C1"] == 3
+def test_strict_history_and_hour_in_batch(monkeypatch):
+    from app.engine import Engine
+    engine = Engine()
+    snapshots = []
+    original = engine.featurize
+
+    def capture(tx):
+        snapshots.append((tx['hour_of_day'], tx['dest_prior_tx_count']))
+        return original(tx)
+
+    monkeypatch.setattr(engine, 'featurize', capture)
+    base = dict(type='TRANSFER', amount=5000, nameDest='C1')
+    events = [dict(step=1), dict(step=1), dict(step=24), dict(step=2), dict(step=25),
+              dict(step=26, nameDest='C2'), dict(step=26, hour_of_day=9, dest_prior_tx_count=42), {}]
+    engine.score_many([base | event for event in events], explain=False)
+    assert snapshots == [(0, 0), (0, 0), (23, 2), (1, 2), (0, 4), (1, 0), (9, 42), (12, 0)]
+    for _ in range(2):
+        assert engine.resolve_dest_count(base | {'step': 27}, update_state=False) == 5
 
 
 def test_parity_with_real_test_sample():
     """Real held-out Test rows: model scores must match Module 5's saved cal_prob and tiers."""
     import pathlib, numpy as np, pandas as pd
     d = pathlib.Path(__file__).resolve().parent.parent / "data"
-    if not (d / "test_sample.parquet").exists():
-        pytest.skip("sample parquet not present")
     X = pd.read_parquet(d / "test_sample.parquet"); P = pd.read_parquet(d / "test_predictions_sample.parquet")
-    e = get_engine(); C = e.cfg
-    recs = []
-    for _, r in X.iterrows():
-        t = dict(type=str(r["type"]), amount=float(r.amount), step=int(r.step), hour_of_day=int(r.hour_of_day),
-                 dest_prior_tx_count=int(r.dest_prior_tx_count))
-        for c, o in C["ordinal_order"].items():
-            t[c] = o[int(r[c + "_ord"])]
-        recs.append(t)
-    out = e.score_many(recs, explain=False, update_state=False)
+    e = get_engine()
+    assert len(X) == len(P) == 89688
+    assert ((X.step - 1) % 24 == X.hour_of_day).all()
+    txs = X[['type', 'amount', 'step', 'dest_prior_tx_count']].copy()
+    for col, order in e.cfg['ordinal_order'].items():
+        txs[col] = np.take(order, X[col + '_ord'])
+    out = e.score_many(txs.to_dict('records'), explain=False, update_state=False)
     assert np.abs(np.array([o["cal_prob"] for o in out]) - P.cal_prob.to_numpy()).max() < 1e-5
     assert [o["action"] for o in out] == P.tier.tolist()
 

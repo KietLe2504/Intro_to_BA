@@ -1,6 +1,7 @@
 """
-Prepare clean, leak-free modelling datasets built directly on origin/FE's
-`Module_4_Feature_Engineering.ipynb` and `data_synthetic.csv(.gz)`.
+Prepare modelling splits from Module 3's cleaned Parquet (or the extended CSV).
+The five simulated context fields depend on the label and a post-payment check.
+Use the nine-feature ablation to assess performance without these fields.
 
 Applies ONLY the 3 documented pre-modelling handoff fixes (see docs/FE_FIXES_DECISION.md):
   - Fix 1: Switch default feature set from B_no_orig_balance (18) to C_no_balance (drop
@@ -15,10 +16,10 @@ Applies ONLY the 3 documented pre-modelling handoff fixes (see docs/FE_FIXES_DEC
 Does NOT regenerate synthetic data or alter Module 1/3 (see docs/NOTICE_TEAM_DISCUSSION_MAIN_VS_FE.md).
 Does NOT train any models.
 
-Usage:
-  uv run --with pandas --with numpy --with pyarrow python3 prepare_modelling_data.py \
-      --input ../data/data_synthetic.csv.gz \
-      --output data_ready
+For a CPU rebuild from the original PaySim CSV, follow README.md or run:
+  uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python reproduce.py --rebuild /path/to/PaySim.csv
+To prepare splits only, run this script after Module 3. Override --output to
+avoid replacing the committed splits in data_ready/.
 """
 
 from __future__ import annotations
@@ -79,8 +80,11 @@ def build_datasets(input_path: Path, output_dir: Path) -> dict:
     t0 = time.time()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"[1/6] Loading origin/FE synthetic dataset: {input_path}")
-    df = pd.read_csv(input_path)
+    print(f"[1/6] Loading extended PaySim data: {input_path}")
+    df = (pd.read_parquet(input_path) if input_path.suffix == ".parquet"
+          else pd.read_csv(input_path))
+    # Normalize the categorical dtypes in Module 3’s cleaned Parquet export.
+    df["type"] = df["type"].astype(str)
     print(f"      Loaded shape: {df.shape} ({time.time() - t0:.1f}s)")
     assert len(df) == 6_362_620, f"Expected 6,362,620 rows, got {len(df)}"
 
@@ -94,7 +98,7 @@ def build_datasets(input_path: Path, output_dir: Path) -> dict:
     assert df[TARGET].notna().all() and set(df[TARGET].unique()).issubset({0, 1})
     assert df["step"].notna().all() and np.isfinite(df["step"]).all()
     assert (df["amount"] >= 0).all()
-    assert df["hour_of_day"].between(0, 23).all()
+    assert (df["hour_of_day"] == (df["step"] - 1) % 24).all()
 
     df = df.sort_values("step", kind="stable").reset_index(drop=True)
     assert df["step"].is_monotonic_increasing
@@ -288,7 +292,7 @@ def build_datasets(input_path: Path, output_dir: Path) -> dict:
         "limitations": [
             "Synthetic features (account_age_ord..ip_billing_dist_ord, n_risk_flags) were generated using isFraud in origin/FE; always report BASE_only_clean alongside C_no_balance_clean in Module 5.",
             "dest_prior_tx_count requires a strictly prior-step destination counter when serving live predictions in Module 6.",
-            "Pending team discussion (Item 4): main vs origin/FE branch reconciliation, Data_Dictionary.md update, synthetic generator code commit, and inc_scale=0.25 review — see docs/NOTICE_TEAM_DISCUSSION_MAIN_VS_FE.md.",
+            "See docs/Data_Dictionary.md and module5/generate_synthetic.py for the frozen categorical schema.",
         ],
     }
 
@@ -301,12 +305,12 @@ def build_datasets(input_path: Path, output_dir: Path) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Prepare clean modelling datasets from origin/FE data_synthetic.")
+    parser = argparse.ArgumentParser(description="Prepare chronological modelling splits from extended PaySim data.")
     parser.add_argument(
         "--input",
         type=Path,
-        default=Path("../data/data_synthetic.csv.gz"),
-        help="Path to origin/FE data_synthetic.csv or data_synthetic.csv.gz",
+        default=Path("working/cleaning/data_cleaned_v2_pre_fe.parquet"),
+        help="Module 3 cleaned Parquet (default) or the extended CSV/CSV.gz",
     )
     parser.add_argument(
         "--output",

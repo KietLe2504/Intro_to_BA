@@ -20,6 +20,7 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import gc
 import json
 import time
@@ -561,5 +562,71 @@ def main() -> None:
     print(f"\nSaved benchmark results to {OUT_DIR / 'benchmark_results.csv'} ({time.time() - t_start:.1f}s total)")
 
 
+WEIGHTS = (50, 100, 200, 400, 800, 1000)
+
+
+def weighted_model(family: str, weight: int):
+    """Fixed full-data settings within each family; change only the positive weight."""
+    if family == "XGB":
+        return xgb.XGBClassifier(
+            n_estimators=300, learning_rate=0.05, max_depth=6, min_child_weight=20,
+            subsample=0.8, colsample_bytree=0.8, tree_method="hist", eval_metric="aucpr",
+            scale_pos_weight=weight, n_jobs=12, random_state=SEED,
+        )
+    if family == "LGBM":
+        return lgb.LGBMClassifier(
+            n_estimators=300, learning_rate=0.05, num_leaves=63, min_child_samples=50,
+            subsample=0.8, subsample_freq=1, colsample_bytree=0.8, max_delta_step=1.0,
+            scale_pos_weight=weight, n_jobs=12, random_state=SEED, verbose=-1,
+        )
+    if family == "RF":
+        return RandomForestClassifier(
+            n_estimators=100, max_depth=16, min_samples_leaf=20, max_samples=0.15,
+            class_weight={0: 1, 1: weight}, n_jobs=8, random_state=SEED,
+        )
+    if family == "LR":
+        return LogisticRegression(C=1.0, class_weight={0: 1, 1: weight},
+                                  max_iter=300, random_state=SEED)
+    raise ValueError(f"Unknown model family: {family}")
+
+
+def weight_sweep() -> None:
+    """Supplementary validation-only experiment, independent of the frozen champion."""
+    meta = json.loads((DATA_DIR / "metadata.json").read_text(encoding="utf-8"))
+    cols, target = meta["features"], meta["target"]
+    train = pd.read_parquet(DATA_DIR / "train_full.parquet", columns=cols + [target, "step"])
+    valid = pd.read_parquet(DATA_DIR / "valid.parquet")
+    if train.step.max() > 504 or not valid.step.between(505, 624).all():
+        raise ValueError("Expected chronological train/validation splits")
+    y = train[target].to_numpy(dtype=np.int8)
+    labels = valid[target].to_numpy(dtype=np.int8)
+    rows = []
+    for family in ("XGB", "LGBM", "RF", "LR"):
+        if family == "LR":
+            x, v = scale_for_lr(train, valid, cols)
+        else:
+            x = train[cols].to_numpy(dtype=np.float32)
+            v = valid[cols].to_numpy(dtype=np.float32)
+        for weight in WEIGHTS:
+            model = weighted_model(family, weight)
+            start = time.perf_counter()
+            model.fit(x, y)
+            elapsed = time.perf_counter() - start
+            scores = model.predict_proba(v)[:, 1]
+            row = dict(family=family, weight=weight, train_rows=len(y), valid_rows=len(labels),
+                       pr_auc=float(average_precision_score(labels, scores)),
+                       brier=float(brier_score_loss(labels, scores)), fit_sec=round(elapsed, 2))
+            print(row, flush=True)
+            rows.append(row)
+            del model
+        del x, v
+    pd.DataFrame(rows).to_csv(OUT_DIR / "weight_sweep.csv", index=False)
+
+
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--weight-sweep", action="store_true", help="Run only the 24 full-train weight fits")
+    if parser.parse_args().weight_sweep:
+        weight_sweep()
+    else:
+        main()

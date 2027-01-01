@@ -1,5 +1,5 @@
 ---
-title: Fraud Scoring & Analyst Console
+title: PaySim Fraud Review
 emoji: 🛡️
 colorFrom: blue
 colorTo: gray
@@ -7,44 +7,22 @@ sdk: docker
 app_port: 7860
 pinned: false
 ---
-# Fraud Scoring API + Analyst Review Queue (Module 6)
+# Fraud scoring and analyst review
 
-Includes Module 7 monitoring (`monitoring/`, screen "📈 Monitoring", `python -m monitoring.run`).
+[Dashboard](https://tonyshelby-paysim-fraud-review.hf.space/) · [Interactive API](https://tonyshelby-paysim-fraud-review.hf.space/docs) · [Reproduction instructions](https://github.com/KietLe2504/Intro_to_BA)
 
-Champion from Module 5: `XGBoost_Tuned_under10` + Platt calibration, 3-tier policy
-(`T_review=0.010`, `T_block=0.340`) read from `artifacts/model_config.json`.
+Classroom simulation only. Use fictional inputs, **not personal or payment data**. Some contextual signals were generated using the fraud label. This is not a production risk estimate. The free instance sleeps when idle; allow time to start.
 
-| Part | What |
-|---|---|
-| `app/` | FastAPI: `POST /score`, `POST /score_batch`, `GET /health`, `GET /model-info` (docs at `/docs`) |
-| `ui/streamlit_app.py` | Fraud-analyst review queue replaying a **synthetic** stream, SHAP reasons, cost vs baselines |
-| `tests/` | Parity with the executed Module 5 notebook + API validation |
+Select **Human review** and start a session to see a flagged transaction, its top three model contributions and analyst actions. **Monitoring** supports a simulated stream and replay of saved validation/test predictions. It is not monitoring live visitors.
 
-## Run locally
-```bash
-pip install -r requirements.txt -r requirements-dev.txt
-python -m pytest -q tests                    # parity + API tests
-APP_MODE=all PORT=7860 ./start.sh            # UI on :7860, API internal on :8000
-APP_MODE=api PORT=8000 ./start.sh            # API only (public)
+## API
+
+`POST /score` accepts a JSON object; `POST /score_batch` accepts `{"transactions": [...]}` (1–1,000). `GET /health` loads the model; `GET /model-info` lists the feature and policy contract.
+
+```sh
+curl -fsS https://tonyshelby-paysim-fraud-review.hf.space/score -H 'Content-Type: application/json' -d '{"type":"TRANSFER","amount":420000,"step":16,"dest_prior_tx_count":0,"account_age":"180-365d","device_status":"new","failed_attempts":"0","addr_mismatch":"match","ip_billing_dist":"same_city"}'
 ```
-```bash
-curl -X POST localhost:8000/score -H 'content-type: application/json' -d '{
- "type":"TRANSFER","amount":3500000,"hour_of_day":3,"dest_prior_tx_count":0,
- "account_age":"<30d","device_status":"suspicious","failed_attempts":"2-3",
- "addr_mismatch":"mismatch","ip_billing_dist":"foreign_far"}'
-```
-Omitted risk signals fall back to the lowest-risk value and are listed in `defaults_used`.
 
-## Deploy on Hugging Face Spaces (free)
-1. Create a Space → SDK **Docker** (blank). Use this folder's `README.md` as the Space README.
-2. `git remote add space https://huggingface.co/spaces/<user>/<space>` then `git push space main`
-   (log in with an HF write token as the password; never commit the token).
-3. One Space runs UI + API (`APP_MODE=all`): only the UI is public.
-   For a **public API**, create a 2nd Space from the same repo with Variable `APP_MODE=api`,
-   and set `API_URL=https://<user>-<api-space>.hf.space` on the UI Space with `APP_MODE=ui`.
+The example should return `MANUAL_REVIEW`. Calibrated scores below 0.01001 are approved; scores at least 0.34 are blocked. Omitted synthetic fields use low-risk defaults. `hour_of_day` overrides `(step - 1) % 24`; if both are missing, the fallback is noon. Simulation steps may start at zero with an explicit hour.
 
-## Known limits
-- Per-destination count state lives in RAM and resets on restart (use Redis/feature store in production).
-- Free Spaces sleep when idle; first request after sleep takes a few seconds.
-- Demo can replay a small real Test sample (`data/`) or a synthetic stream; synthetic labels are simulated.
-- Scores are logged to `SCORE_LOG` (JSONL) as input for Module 7 monitoring.
+Provide `dest_prior_tx_count` for reproducible stateless replay. Otherwise, with both `nameDest` and `step`, a single worker counts previously submitted events at strictly earlier steps. Submit in time order: late arrivals cannot correct past responses. Demo history is shared, evicted after 10,000 distinct recent destinations and lost on restart. Missing identifiers or steps give zero without updating history. Use a feature store for real serving. The public container disables score logging; analyst demo decisions are ephemeral.
