@@ -46,6 +46,6 @@
 
 ## Reproducibility
 
-From the repository root, follow the [Modal CPU instructions](../README.md#reproduce-on-modal-cpu) to set `PAYSIM_RAW`, then run `modal run modal_cpu.py::validate --rebuild`. This regenerates the context, executes Modules 2–4, and runs [prepare_modelling_data.py](../module5/prepare_modelling_data.py) on the cleaned Parquet. It compares all rows and columns in the three committed splits and refits the selected model. The full training split is generated on the worker, not stored in Git.
+Follow the [CPU rebuild instructions](../README.md#rebuild-from-the-original-transactions) with the original PaySim CSV. The runner regenerates the context, executes Modules 2–4, and runs [prepare_modelling_data.py](../module5/prepare_modelling_data.py) on the cleaned Parquet. It compares all rows and columns in the three committed splits and refits the selected model. The full training split is generated under `working/rebuild-*/data_ready/`, not stored in Git.
 
 The figures above document the historical handoff from `origin/FE`. They are not runtime inputs or new training results.

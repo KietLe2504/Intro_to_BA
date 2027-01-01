@@ -1,14 +1,6 @@
-"""Public demo smoke check. The browser, HTTP checks and interactions all run on Modal."""
-import modal
-
-app = modal.App('paysim-public-browser-check')
-image = (modal.Image.debian_slim(python_version='3.13')
-         .pip_install('uv==0.9.18')
-         .run_commands('uv pip install --system playwright==1.55.0',
-                       'python -m playwright install --with-deps chromium --only-shell'))
+"""Exercise the public demo in headless Chromium without an account."""
 
 
-@app.function(image=image, cpu=1, memory=2048, timeout=360, retries=0)
 def check(base: str = 'https://tonyshelby-paysim-fraud-review.hf.space'):
     from pathlib import Path
     import re
@@ -79,3 +71,7 @@ def check(base: str = 'https://tonyshelby-paysim-fraud-review.hf.space'):
         finally:
             context.close()
             browser.close()
+
+
+if __name__ == '__main__':
+    check()

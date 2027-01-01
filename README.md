@@ -19,36 +19,52 @@ The 15-feature XGBoost model was selected on validation average precision (0.634
 
 **The policy missed an operating target.** It auto-blocked 2.52% of legitimate value on test, above the 1.51% validation guardrail. Review demand averaged 26.01 per hour but peaked at 575 and exceeded 50 in 20 of 119 hours. The offline estimate of 97.69% fraud value stopped assumes analysts review every referral and catch 90% of referred fraud. The demo's hard hourly cap can give a different result. See the [cost assumptions, ablation and limitations](docs/MODULE_5_MODEL_REPORT.md).
 
-## Reproduce on Modal CPU
+## Reproduce on CPU
 
-Clone this repository and run from its root. Use the [Modal CLI](https://modal.com/docs/guide) with an authenticated account (`uv tool install 'modal==1.7.1'` if needed). The CLI uploads the listed project inputs and runs the notebooks, models and tests remotely. Modal usage may incur charges; it is **not** needed for the public demo. Use only trusted model files.
+Install Git and [uv](https://docs.astral.sh/uv/). The commands below run on a regular CPU without a GPU, Docker or a cloud account. `uv` installs Python 3.13 and the pinned [analysis](module5/requirements.txt) and [demo](deploy/requirements.txt) packages in separate environments. On Debian or Ubuntu, install `libgomp1` if the OpenMP runtime is missing. Only load model files you trust.
+
+### Check the submission without downloading PaySim
 
 ```bash
 git clone https://github.com/KietLe2504/Intro_to_BA.git
 cd Intro_to_BA
-modal run modal_cpu.py::validate
+uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python reproduce.py
 ```
 
-**No raw download needed for this check.** It compares the deployment bundle with the saved files, replays test scores and costs, runs the Module 5 notebook and plots, tests the API and monitoring, and refits the selected model from the committed 10:1 training split. It verifies out-of-fold validation calibration, both cutoffs and all validation/test decisions. This is a refit of the chosen configuration, not another model search.
+This compares the deployment files with the saved model and predictions, replays test scores and costs, runs the Module 5 notebook and plots, and refits the selected configuration on the included 10:1 training split. It checks calibration, both cutoffs and all 298,584 validation and test decisions, then runs the API and monitoring tests and the PaySim replay. Look for `All requested checks passed.` Outputs go to `working/notebooks/`, `working/figures/` and `deploy/reports/`. Each replay replaces the monitoring files there.
 
-To check the **public deployment** separately, run `modal run deploy/smoke_space.py::check`. Chromium opens the public site without signing in, scores single and batch requests, confirms a simulated review, opens the cost and monitoring screens, and downloads and renders the Evidently HTML. Wake the Space first if it has been idle.
+### Rebuild from the original transactions
 
-For a **raw rebuild**, download the original 11-column [Kaggle PaySim CSV](https://www.kaggle.com/datasets/rupakroy/online-payments-fraud-detection-dataset). Our uncompressed `PS_20174392719_1491204439457_log.csv` has SHA-256 `16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b`. Preserve the row order. Do not substitute the cleaned release CSV or `FE_OUTPUT.zip`.
+**On an 8 GB machine, use the check above.** The full notebooks can exhaust that much memory. For the raw workflow, use a machine with ample free memory and several GB of disk space. Our test environment had 4 CPU cores and 24 GiB of RAM.
+
+Download and unzip the original 11-column [Kaggle PaySim CSV](https://www.kaggle.com/datasets/rupakroy/online-payments-fraud-detection-dataset). Replace the example path below with the path to your CSV. Keep the original row order. Our uncompressed `PS_20174392719_1491204439457_log.csv` has SHA-256 `16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b`. Do not use the cleaned release CSV or `FE_OUTPUT.zip`.
 
 ```bash
-export PAYSIM_RAW=/absolute/path/to/PS_20174392719_1491204439457_log.csv
-# Optional: also compare every generated column with the team's original archive.
-# export PAYSIM_REFERENCE=/absolute/path/to/data_synthetic.csv.gz
-modal run modal_cpu.py::validate --rebuild
+uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python reproduce.py --rebuild "/path/to/PS_20174392719_1491204439457_log.csv"
 ```
 
-For the **full training run**, use the following **instead of** `--rebuild`. It includes the raw rebuild, 23 benchmarks, a 24-fit weight sweep, Optuna searches, calibration, cost policy selection, held-out evaluation, SHAP and plots. It checks the selected policy, scores and tiers against deployment. This takes substantially longer than refitting.
+This includes the submission check, generates the synthetic fields, executes Modules 2–4, compares the rebuilt splits with the committed rows and refits the model on the rebuilt data. If you have the team's original synthetic archive, append `--reference "/path/to/data_synthetic.csv.gz"` to compare all 23 columns. The archive is optional.
+
+### Repeat model selection and training
+
+For the full search, run the following **instead of** the preceding rebuild. This adds 23 benchmarks, a 24-fit weight sweep, Optuna searches, calibration, policy selection, held-out evaluation, SHAP and charts. It compares the selected model, policy, scores and decisions with the deployment. This takes substantially longer than a refit.
 
 ```bash
-modal run --detach modal_cpu.py::validate --train
+uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python reproduce.py --rebuild "/path/to/PS_20174392719_1491204439457_log.csv" --train
 ```
 
-The runner uses separate Python 3.13 environments for [analysis](module5/requirements.txt) and the [demo](deploy/requirements.txt), 4 CPUs and 24 GiB RAM. Outputs stay in the temporary worker; the checks print to the run log and do not overwrite the checkout or redeploy the Space. The raw workflow can exhaust an 8 GB machine. For a standalone app, tests and persistent monitoring files, see [deploy/RUN_LOCAL.md](deploy/RUN_LOCAL.md). To publish to an existing Docker Space you control, authenticate `hf` and use `bash deploy/publish.sh owner/space`.
+Each rebuild prints its own `working/rebuild-*/` directory. It contains `data_ready/`, `artifacts/` and `working/` for that run. No command above replaces the committed results or publishes a model. Delete old rebuild directories when you no longer need them.
+
+### Run the app or check the public demo
+
+See [deploy/RUN_LOCAL.md](deploy/RUN_LOCAL.md) to start FastAPI and Streamlit on your computer or run the tests and monitoring separately. To check the live site automatically, wake the Space first, then run these optional commands from the repository root. On Linux, Chromium may also need [system libraries](https://playwright.dev/python/docs/browsers#install-system-dependencies).
+
+```bash
+uv run --no-project --python 3.13 --with playwright==1.55.0 python -m playwright install chromium --only-shell
+uv run --no-project --python 3.13 --with playwright==1.55.0 python deploy/smoke_space.py
+```
+
+The browser checks single and batch scoring, a review decision, business cost, PaySim monitoring and the downloaded Evidently HTML. Only publishing your own copy requires Hugging Face credentials: authenticate `hf` and run `bash deploy/publish.sh owner/space` for an existing Docker Space you control.
 
 ## Pipeline and evidence
 

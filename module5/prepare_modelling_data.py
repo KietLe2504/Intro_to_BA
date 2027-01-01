@@ -16,8 +16,10 @@ Applies ONLY the 3 documented pre-modelling handoff fixes (see docs/FE_FIXES_DEC
 Does NOT regenerate synthetic data or alter Module 1/3 (see docs/NOTICE_TEAM_DISCUSSION_MAIN_VS_FE.md).
 Does NOT train any models.
 
-From the repository root, set PAYSIM_RAW as described in the README and run:
-  modal run modal_cpu.py::validate --rebuild
+For a CPU rebuild from the original PaySim CSV, follow README.md or run:
+  uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python reproduce.py --rebuild /path/to/PaySim.csv
+To prepare splits only, run this script after Module 3. Override --output to
+avoid replacing the committed splits in data_ready/.
 """
 
 from __future__ import annotations

@@ -7,48 +7,19 @@
 From the repository root, use Python 3.13 and [uv](https://docs.astral.sh/uv/). No cloud credentials or raw transaction download are needed for replay. Only load trusted joblib files.
 
 ```bash
-uv venv --python 3.13
-uv pip install -r module5/requirements.txt
-uv run --no-project --python .venv/bin/python python module5/verify_bundle.py
+uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python module5/verify_bundle.py
+uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python module5/run_notebooks.py 5
 ```
 
-Alternatively, without creating a project environment, run `uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python module5/verify_bundle.py`. On Windows the venv interpreter is `.venv\Scripts\python.exe`.
+The second command executes [the Module 5 notebook](../module/Module_5_Model_Development.ipynb) using saved results and writes a copy to `working/notebooks/`.
 
-Open `module/Module_5_Model_Development.ipynb` (at repository root on the modelling branch) using the venv kernel. Run all cells from either the notebook directory or the repository root. The notebook reads the saved runs; the scripts below perform training. For a headless replay, from the root:
-
-```bash
-uv run --no-project --python 3.13 --with-requirements module5/requirements.txt python - <<'PY'
-from pathlib import Path
-import nbformat
-from nbclient import NotebookClient
-path = next(Path('.').rglob('Module_5_Model_Development.ipynb'))
-nb = nbformat.read(path, as_version=4)
-NotebookClient(nb, kernel_name='python3', timeout=180).execute(cwd=str(path.resolve().parent))
-print('All notebook cells passed')
-PY
-```
-
-`verify_bundle.py` uses `data_ready/test.parquet` with `artifacts/module5/test_predictions.parquet`, or the matching `deploy/data/test_sample.parquet` and `test_predictions_sample.parquet` on `main`. Despite those names, this revision contains **all 89,688 test transactions**. A partial sample is not sufficient. Replay checks row alignment, raw and calibrated scores, every tier, AP, ROC-AUC, cost, effective VDR and false blocks by value. The saved model reproduced every test action (maximum calibrated difference below `3e-8`).
+`verify_bundle.py` uses `data_ready/test.parquet` with `artifacts/module5/test_predictions.parquet`, or the matching `deploy/data/test_sample.parquet` and `test_predictions_sample.parquet`. Despite those names, this revision contains **all 89,688 test transactions**. A partial sample is not sufficient. Replay checks row alignment, raw and calibrated scores, every tier, AP, ROC-AUC, cost, effective VDR and false blocks by value. The saved model reproduced every test action (maximum calibrated difference below `3e-8`).
 
 ## Reproduce training and figures
 
-Use a separate working copy: training writes new results into `artifacts/`. The full sweep alone runs **24 fits** on 6,064,036 rows. For POSIX shells, after creating the venv above:
+Follow the [CPU instructions](../README.md#reproduce-on-cpu). The default check refits the selected model from the committed split. `--rebuild` starts from the original 11-column PaySim CSV. Add `--train` to repeat the full search and regenerate the charts. Rebuilds write to `working/rebuild-*/` rather than overwriting the committed model. The team's synthetic archive is optional.
 
-```bash
-source .venv/bin/activate
-# Use the team's 23-column synthetic PaySim CSV or CSV.gz, not the old FE_OUTPUT.zip.
-prep=module5/prepare_modelling_data.py
-[ -f "$prep" ] || prep=prepare_modelling_data.py
-python "$prep" --input /path/to/data_synthetic.csv.gz --output data_ready
-python module5/01_benchmark_matrix.py
-OPENBLAS_NUM_THREADS=4 python module5/01_benchmark_matrix.py --weight-sweep
-python module5/02_tune_calibrate_cost_test.py
-python module5/verify_bundle.py
-python module5/03_generate_charts.py
-python module5/report_figures.py --out docs/figs
-```
-
-- **Inputs:** `data_ready/metadata.json` defines the 15 predictors and nine-column PaySim subset. The preparation step regenerates the large training split; the raw team file is external. The last two plotting commands do not fit classifiers. `03_generate_charts.py` uses `shap_sample.npz` from stage 2. `report_figures.py` can also run directly on a clean checkout with saved results to recreate the weight and cost figures for Section 6.
+- **Inputs:** `data_ready/metadata.json` defines the 15 predictors and nine-column PaySim subset. The preparation step regenerates the large training split. `03_generate_charts.py` uses `shap_sample.npz` from stage 2. `report_figures.py` can also run directly on a clean checkout with saved results to recreate the weight and cost figures for Section 6.
 - **Selection:** steps 1–504 train, 505–624 select models, calibrators and thresholds, and 625–743 evaluate frozen decisions. Validation and test keep their original class mix. AP is `average_precision_score`, not trapezoidal integration. A higher test AP did not replace the validation winner.
 - **Benchmark:** `artifacts/module5/benchmark_results.csv` holds the original 23 comparisons. `weight_sweep.csv` holds six positive weights per family (50, 100, 200, 400, 800, 1000). The sweep uses seed 42, the same 15 features and fixed within-family settings, including LightGBM `max_delta_step=1` and a 15% bootstrap sample per RF tree. Logistic regression scaling is fitted on training data only. Fit times depend on hardware. These supplementary runs use no test data and do not select a new deployment model.
 - **Calibration:** raw, prior-odds, Platt and isotonic validation AP were 0.63422, 0.63422, 0.63424 and 0.62269. Isotonic had the lowest Brier score (0.003306); Platt reduced it from 0.009724 to 0.003452 and gives a smooth, portable mapping. A single increasing fit preserves rank; pooled predictions from five separate fits may reorder cases. Threshold selection uses out-of-fold validation scores. The final coefficients are fitted on all validation rows.
